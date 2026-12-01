@@ -331,11 +331,11 @@ input:not([type=checkbox]), select {
 input:not([type=checkbox]):focus, select:focus {
   border-color: var(--ac);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(23, 77, 60, 0.15);
+  box-shadow: 0 0 0 3px rgba(31, 77, 63, 0.16);
 }
 @media (prefers-color-scheme: dark) {
   input:not([type=checkbox]):focus, select:focus {
-    box-shadow: 0 0 0 3px rgba(82, 194, 153, 0.2);
+    box-shadow: 0 0 0 3px rgba(111, 209, 171, 0.22);
   }
 }
 .chk {
@@ -508,6 +508,67 @@ nav button:active { transform: scale(0.95); }
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.alert-banner {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid var(--hl);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+  }
+  header, nav, #toast, .no-print {
+    display: none !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  body.has-receipt #view > :not(.receipt-overlay) {
+    display: none !important;
+  }
+  .receipt-overlay {
+    position: static !important;
+    background: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+    animation: none !important;
+  }
+  .receipt-overlay .modal {
+    box-shadow: none !important;
+    border: 1px solid #999 !important;
+    max-width: 420px !important;
+    max-height: none !important;
+    margin: 20px auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    animation: none !important;
+  }
+  .receipt-overlay .receipt-box {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #666 !important;
+  }
+  .receipt-overlay .ok {
+    color: #000000 !important;
+  }
 }
 </style>
 </head>
