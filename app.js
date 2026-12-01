@@ -533,7 +533,7 @@ function vAtt() {
       const waAbsent = (st === 'a' && phone) ? waLink(phone, 'আসসালামু আলাইকুম। আপনার সন্তান ' + s.name + ' আজ ' + bn(attDate) + ' তারিখে টিউশনে উপস্থিত ছিল না।') : null;
       const cyc = classCycleProgress(s);
 
-      return '<div class="line"><span><b style="cursor:pointer;font-size:15px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
+      return '<div class="line att-line"><span><b style="cursor:pointer;font-size:15px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
         (cyc ? ' <span class="pill ' + (cyc.ready ? 'warn' : 'neutral') + '" style="font-size:11px">' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') +
         '<small>' + esc([s.batch, s.time, s.cls].filter(Boolean).join(' • ') || 'ক্লাস উল্লেখ নেই') + '</small></span>' +
         '<span class="acts">' +
@@ -679,7 +679,7 @@ function vBak() {
   return dataSection() + '<section class="blk"><h2>ব্যাকআপ নিন</h2><p class="mu">সব ডেটা শুধু এই ডিভাইসের ব্রাউজারে থাকে। বাটন চাপলে ফাইল ডাউনলোড বা শেয়ার হবে, সেখান থেকে Google Drive, WhatsApp বা Files-এ সেভ করে রাখুন।</p>' +
     '<p>শেষ ব্যাকআপ: ' + esc(bn(last)) + '</p><div class="acts"><button class="btn primary" data-act="exp">ব্যাকআপ সেভ করুন</button></div></section>' +
     '<section class="blk"><h2>ডেটা ফিরিয়ে আনুন</h2><p class="mu">আগে সেভ করা ব্যাকআপ ফাইলটি বেছে নিন।</p>' +
-    '<label class="btn ghost" style="margin:0;display:inline-block">ফাইল বেছে নিন<input type="file" id="imp" hidden></label></section>' +
+    '<label class="btn ghost" style="margin:0">ফাইল বেছে নিন<input type="file" id="imp" hidden></label></section>' +
     '<section class="blk"><h2>মাসিক রিপোর্ট (' + bn(repMonth) + ')</h2><p class="mu">পড়ার মতো সহজ লেখা, WhatsApp-এ পাঠানো যায়।</p>' +
     '<label>রিপোর্টের মাস<input type="month" id="repm" value="' + esc(repMonth) + '"></label>' +
     '<div class="acts" style="margin-top:12px"><button class="btn ghost" data-act="rep">' + (repOpen ? 'লুকান' : 'রিপোর্ট দেখুন') + '</button>' +
@@ -742,7 +742,7 @@ function vLedger(id) {
         '</span>' +
       '</div>' +
       (noteFormOpen ? '<form id="nf" data-id="' + esc(s.id) + '" autocomplete="off" style="background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px;margin-bottom:12px">' +
-        '<label>আজকের পড়া / হোমওয়ার্ক<textarea name="note" rows="3" maxlength="400" placeholder="যেমন: অনুশীলনী ৩.২ এর ১-১০ নং অংক করা" style="display:block;width:100%;margin-top:5px;padding:10px;font:inherit;color:var(--tx);background:var(--sf);border:1.5px solid var(--bd);border-radius:var(--radius)">' + esc(s.note || '') + '</textarea></label>' +
+        '<label>আজকের পড়া / হোমওয়ার্ক<textarea name="note" rows="3" maxlength="400" placeholder="যেমন: অনুশীলনী ৩.২ এর ১-১০ নং অংক করা">' + esc(s.note || '') + '</textarea></label>' +
         '<button class="btn sm primary" type="submit">নোট সেভ করুন</button>' +
       '</form>' : '') +
       '<div style="border:1px solid var(--bd);border-radius:var(--radius);padding:8px 10px;margin-bottom:14px;background:var(--bg);font-size:14px">' +
