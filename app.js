@@ -18,10 +18,24 @@ function waLink(phone, text) {
   return 'https://wa.me/' + p + '?text=' + encodeURIComponent(text);
 }
 
-let db, S = [], A = [], P = [];
+const WEEKDAYS = [
+  { i: 6, s: 'শনি' },
+  { i: 0, s: 'রবি' },
+  { i: 1, s: 'সোম' },
+  { i: 2, s: 'মঙ্গল' },
+  { i: 3, s: 'বুধ' },
+  { i: 4, s: 'বৃহঃ' },
+  { i: 5, s: 'শুক্র' }
+];
+const dayLabel = i => (WEEKDAYS.find(d => d.i === i) || {}).s || '';
+const daysLabel = arr => (Array.isArray(arr) && arr.length) ? WEEKDAYS.filter(d => arr.includes(d.i)).map(d => d.s).join('-') : '';
+const weekdayOf = dateStr => { const [y, m, d] = dateStr.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+
+let db, S = [], A = [], P = [], E = [], X = [];
 let tab = 'dash', editId = null, ledgerId = null, receiptId = null;
-let attDate = today(), payMonth = thisMonth(), repMonth = thisMonth();
-let stuSearch = '', stuFilter = 'all', stuFormOpen = false;
+let attDate = today(), attBatch = 'all', attRoutineOnly = false, attSummaryOpen = false;
+let payMonth = thisMonth(), repMonth = thisMonth();
+let stuSearch = '', stuFilter = 'all', stuFormOpen = false, examFormOpen = false, expFormOpen = false, noteFormOpen = false;
 let payShowInactive = false, repOpen = false, dataOpen = false;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2400); };
@@ -30,12 +44,14 @@ const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { conso
 /* ---------- storage ---------- */
 function openDb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('tuition-db', 1);
+    const r = indexedDB.open('tuition-db', 3);
     r.onupgradeneeded = () => {
       const d = r.result;
-      d.createObjectStore('students', { keyPath: 'id' });
-      d.createObjectStore('attendance', { keyPath: 'key' });
-      d.createObjectStore('payments', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('students')) d.createObjectStore('students', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('attendance')) d.createObjectStore('attendance', { keyPath: 'key' });
+      if (!d.objectStoreNames.contains('payments')) d.createObjectStore('payments', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('exams')) d.createObjectStore('exams', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('expenses')) d.createObjectStore('expenses', { keyPath: 'id' });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -57,31 +73,42 @@ const del = (s, k) => tx(s, 'readwrite', o => o.delete(k));
 
 function multi(fn) {
   return new Promise((res, rej) => {
-    const t = db.transaction(['students', 'attendance', 'payments'], 'readwrite');
-    fn(t.objectStore('students'), t.objectStore('attendance'), t.objectStore('payments'));
+    const t = db.transaction(['students', 'attendance', 'payments', 'exams', 'expenses'], 'readwrite');
+    fn(t.objectStore('students'), t.objectStore('attendance'), t.objectStore('payments'), t.objectStore('exams'), t.objectStore('expenses'));
     t.oncomplete = () => res();
     t.onerror = t.onabort = () => rej(t.error);
   });
 }
 function removeStudent(id) {
-  return multi((s, a, p) => {
+  return multi((s, a, p, e) => {
     s.delete(id);
     A.filter(x => x.studentId === id).forEach(x => a.delete(x.key));
     P.filter(x => x.studentId === id).forEach(x => p.delete(x.id));
+    E.filter(x => x.studentId === id).forEach(x => e.delete(x.id));
   });
 }
 function importAll(d) {
   const okS = x => x && typeof x.id === 'string' && typeof x.name === 'string' && Number.isInteger(x.fee) && x.fee >= 0;
   const okA = x => x && typeof x.key === 'string' && typeof x.studentId === 'string' && typeof x.date === 'string' && (x.status === 'p' || x.status === 'a');
   const okP = x => x && typeof x.id === 'string' && typeof x.studentId === 'string' && /^\d{4}-\d{2}$/.test(x.month) && Number.isInteger(x.amount) && x.amount > 0 && typeof x.paidAt === 'string';
+  const okE = x => x && typeof x.id === 'string' && typeof x.studentId === 'string' && typeof x.title === 'string' && typeof x.date === 'string' && typeof x.marks === 'number' && typeof x.total === 'number' && x.total > 0 && x.marks >= 0;
+  const okX = x => x && typeof x.id === 'string' && typeof x.title === 'string' && /^\d{4}-\d{2}$/.test(x.month) && Number.isInteger(x.amount) && x.amount > 0 && typeof x.date === 'string';
   if (!d || d.app !== 'tuition' || !Array.isArray(d.students) || !Array.isArray(d.attendance) || !Array.isArray(d.payments)) throw new Error('এটি সঠিক ব্যাকআপ ফাইল নয়');
   if (!d.students.every(okS) || !d.attendance.every(okA) || !d.payments.every(okP)) throw new Error('ব্যাকআপ ফাইলের ডেটা ত্রুটিপূর্ণ');
+  if (d.exams !== undefined && (!Array.isArray(d.exams) || !d.exams.every(okE))) throw new Error('ব্যাকআপ ফাইলের পরীক্ষার ডেটা ত্রুটিপূর্ণ');
+  if (d.expenses !== undefined && (!Array.isArray(d.expenses) || !d.expenses.every(okX))) throw new Error('ব্যাকআপ ফাইলের খরচের ডেটা ত্রুটিপূর্ণ');
   const stu = d.students.map(x => ({
     id: x.id,
     name: x.name,
-    joinDate: x.joinDate || (x.createdAt ? new Date(x.createdAt).toISOString().slice(0, 10) : today()),
+    joinDate: x.joinDate || (x.createdAt ? localDateStr(x.createdAt) : today()),
     cls: String(x.cls || ''),
     subject: String(x.subject || ''),
+    batch: String(x.batch || ''),
+    time: String(x.time || ''),
+    days: Array.isArray(x.days) ? x.days.filter(n => Number.isInteger(n) && n >= 0 && n <= 6) : [],
+    targetClasses: Number.isInteger(x.targetClasses) && x.targetClasses > 0 ? x.targetClasses : 0,
+    note: String(x.note || ''),
+    noteDate: String(x.noteDate || ''),
     phone: String(x.phone || ''),
     gphone: String(x.gphone || ''),
     fee: x.fee,
@@ -89,8 +116,10 @@ function importAll(d) {
     createdAt: x.createdAt || Date.now()
   }));
   const ids = new Set(stu.map(x => x.id));
-  return multi((s, a, p) => {
-    s.clear(); a.clear(); p.clear();
+  const exams = Array.isArray(d.exams) ? d.exams : [];
+  const expenses = Array.isArray(d.expenses) ? d.expenses : [];
+  return multi((s, a, p, e, ex) => {
+    s.clear(); a.clear(); p.clear(); e.clear(); ex.clear();
     stu.forEach(x => s.put(x));
     d.attendance.filter(x => ids.has(x.studentId)).forEach(x => a.put({ key: x.key, studentId: x.studentId, date: x.date, status: x.status }));
     d.payments.filter(x => ids.has(x.studentId)).forEach(x => p.put({
@@ -101,11 +130,26 @@ function importAll(d) {
       method: String(x.method || 'ক্যাশ'),
       paidAt: x.paidAt
     }));
+    exams.filter(x => ids.has(x.studentId)).forEach(x => e.put({
+      id: x.id,
+      studentId: x.studentId,
+      title: x.title,
+      marks: x.marks,
+      total: x.total,
+      date: x.date
+    }));
+    expenses.forEach(x => ex.put({
+      id: x.id,
+      title: x.title,
+      amount: x.amount,
+      month: x.month,
+      date: x.date
+    }));
   });
 }
 
 async function load() {
-  [S, A, P] = await Promise.all([getAll('students'), getAll('attendance'), getAll('payments')]);
+  [S, A, P, E, X] = await Promise.all([getAll('students'), getAll('attendance'), getAll('payments'), getAll('exams'), getAll('expenses')]);
   S.sort((a, b) => a.name.localeCompare(b.name, 'bn'));
   render();
 }
@@ -195,12 +239,32 @@ function prevDuesList() {
   return out.sort((a, b) => b.month.localeCompare(a.month) || a.s.name.localeCompare(b.s.name, 'bn'));
 }
 
+function classCycleProgress(s) {
+  if (!s || !s.targetClasses || s.targetClasses <= 0) return null;
+  const pays = P.filter(p => p.studentId === s.id).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  const lastPaidAt = pays.length ? pays[0].paidAt : '';
+  const done = A.filter(a => a.studentId === s.id && a.status === 'p' && (!lastPaidAt || a.date > lastPaidAt)).length;
+  return { done, target: s.targetClasses, ready: done >= s.targetClasses };
+}
+
+function attFilteredStudents() {
+  let list = S.filter(s => s.active);
+  if (attBatch !== 'all') list = list.filter(s => (s.batch || '') === attBatch);
+  if (attRoutineOnly) {
+    const w = weekdayOf(attDate);
+    list = list.filter(s => Array.isArray(s.days) && s.days.includes(w));
+  }
+  return list;
+}
+
 /* ---------- views ---------- */
 function vDash() {
   const m = thisMonth(), d = today(), act = S.filter(s => s.active);
+  const wday = weekdayOf(d);
   const billable = act.filter(s => isEnrolledInMonth(s, m) || paidOf(s.id, m) > 0);
   const exp = billable.reduce((a, s) => a + s.fee, 0);
   const coll = P.filter(p => p.month === m).reduce((a, p) => a + p.amount, 0);
+  const spent = X.filter(x => x.month === m).reduce((a, x) => a + x.amount, 0);
   const dues = billable.map(s => ({ s, due: s.fee - paidOf(s.id, m) })).filter(x => x.due > 0);
   const dueT = dues.reduce((a, x) => a + x.due, 0);
   const prevDues = prevDuesList();
@@ -208,6 +272,11 @@ function vDash() {
   const pr = act.filter(s => (attOf(s.id, d) || {}).status === 'p').length;
   const ab = act.filter(s => (attOf(s.id, d) || {}).status === 'a').length;
   const un = act.length - pr - ab;
+
+  const hasAnyRoutine = act.some(s => Array.isArray(s.days) && s.days.length > 0);
+  const todayRoutine = act.filter(s => Array.isArray(s.days) && s.days.includes(wday))
+    .sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.name.localeCompare(b.name, 'bn'));
+  const targetReady = act.map(s => ({ s, cyc: classCycleProgress(s) })).filter(x => x.cyc && x.cyc.ready);
 
   let backupAlert = '';
   if (S.length > 0 || P.length > 0) {
@@ -231,6 +300,7 @@ function vDash() {
         '<small>এ মাসে মোট বকেয়া</small>' +
         '<b class="' + (dueT > 0 ? 'no' : 'ok') + '">' + taka(dueT) + '</b>' +
         (prevDueT > 0 ? '<small style="margin-top:6px;margin-bottom:0;color:var(--no)">+ বিগত মাসের বকেয়া: ' + taka(prevDueT) + '</small>' : '') +
+        (spent > 0 ? '<small style="margin-top:4px;margin-bottom:0">খরচ: ' + taka(spent) + ' • নিট আয়: <b style="display:inline;font-size:inherit" class="' + (coll - spent >= 0 ? 'ok' : 'no') + '">' + taka(coll - spent) + '</b></small>' : '') +
       '</div>' +
       '<div>' + (dueT > 0 ? '<span class="pill no">' + bn(dues.length) + ' জনের বাকি</span>' : '<span class="pill ok">সব পরিশোধিত ✨</span>') + '</div>' +
     '</div>' +
@@ -247,6 +317,30 @@ function vDash() {
         (un > 0 ? '<span class="pill neutral">বাকি ' + bn(un) + '</span>' : '') +
       '</div>' +
     '</section>' +
+    (hasAnyRoutine ? '<section class="blk">' +
+      '<h2>আজকের রুটিন (' + dayLabel(wday) + 'বার)</h2>' +
+      (todayRoutine.length ? todayRoutine.map(s => {
+        const st = (attOf(s.id, d) || {}).status;
+        const badge = st === 'p' ? '<span class="pill ok">উপস্থিত</span>' : st === 'a' ? '<span class="pill no">অনুপস্থিত</span>' : '<span class="pill neutral">বাকি</span>';
+        return '<div class="line"><span><b style="cursor:pointer" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
+          '<small>' + esc([s.batch, s.time, s.cls].filter(Boolean).join(' • ') || 'সময় উল্লেখ নেই') + '</small></span>' +
+          '<span class="acts">' + badge +
+          (!st ? '<button class="btn sm okb" data-act="att-today-p" data-id="' + esc(s.id) + '">উপস্থিত</button>' : '') +
+          '</span></div>';
+      }).join('') : empty('আজ রুটিন অনুযায়ী কোনো ক্লাস নেই।')) +
+    '</section>' : '') +
+    (targetReady.length ? '<section class="blk" style="border-color:var(--hl)">' +
+      '<h2 style="color:var(--warn)">🎯 টার্গেট ক্লাস পূর্ণ (' + bn(targetReady.length) + ')</h2>' +
+      targetReady.map(x => {
+        const phone = x.s.gphone || x.s.phone;
+        const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম। ' + x.s.name + '-এর ' + bn(x.cyc.done) + 'টি ক্লাস পূর্ণ হয়েছে। অনুগ্রহ করে টিউশন ফি (' + taka(x.s.fee) + ') পরিশোধের অনুরোধ রইল।') : null;
+        return '<div class="line"><span><b style="cursor:pointer" data-act="ledger" data-id="' + esc(x.s.id) + '">' + esc(x.s.name) + '</b>' +
+          '<small>ক্লাস: ' + bn(x.cyc.done) + '/' + bn(x.cyc.target) + ' দিন • ফি ' + taka(x.s.fee) + '</small></span>' +
+          '<span class="acts">' +
+          (wa ? '<a class="btn sm wa" target="_blank" href="' + wa + '">তাগিদ</a>' : '') +
+          '<button class="btn sm primary" data-act="goto-pay" data-month="' + esc(m) + '">জমা নিন</button></span></div>';
+      }).join('') +
+    '</section>' : '') +
     (prevDues.length ? '<section class="blk" style="border-color:var(--no)">' +
       '<h2 class="no">বিগত মাসের বকেয়া (' + bn(prevDues.length) + ')</h2>' +
       prevDues.map(x => {
@@ -280,6 +374,7 @@ function stuListHtml() {
       (s.name || '').toLowerCase().includes(q) ||
       (s.cls || '').toLowerCase().includes(q) ||
       (s.subject || '').toLowerCase().includes(q) ||
+      (s.batch || '').toLowerCase().includes(q) ||
       (s.phone || '').includes(q) ||
       (s.gphone || '').includes(q)
     );
@@ -292,22 +387,29 @@ function stuListHtml() {
   return list.map(s => {
     const days = daysStudying(s.joinDate, s.createdAt);
     const initial = (s.name || '?').trim().charAt(0);
+    const sched = [daysLabel(s.days), s.time].filter(Boolean).join(' • ');
+    const cyc = s.active ? classCycleProgress(s) : null;
     const wa = (s.gphone || s.phone) ? waLink(s.gphone || s.phone, 'আসসালামু আলাইকুম, ' + s.name + '-এর বিষয়ে যোগাযোগ করছি।') : null;
 
     return '<div class="stu-card">' +
       '<div style="display:flex;gap:12px;align-items:flex-start">' +
         '<div class="stu-avatar">' + esc(initial) + '</div>' +
         '<div style="flex:1;min-width:0">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
             '<b style="cursor:pointer;font-size:16px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
-            (s.active ? '<span class="pill ok" style="font-size:11px">পড়ছে</span>' : '<span class="pill neutral" style="font-size:11px">পড়া বন্ধ</span>') +
+            '<span class="acts" style="gap:4px">' +
+              (cyc ? '<span class="pill ' + (cyc.ready ? 'warn' : 'neutral') + '" style="font-size:11px">ক্লাস ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') +
+              (s.active ? '<span class="pill ok" style="font-size:11px">পড়ছে</span>' : '<span class="pill neutral" style="font-size:11px">পড়া বন্ধ</span>') +
+            '</span>' +
           '</div>' +
           '<div class="stu-meta">' +
             '<span>' + esc([s.cls, s.subject].filter(Boolean).join(', ') || 'সাধারণ') + '</span>' +
+            (s.batch ? '<span>•</span><span>ব্যাচ: <b>' + esc(s.batch) + '</b></span>' : '') +
             '<span>•</span>' +
             '<span>ফি: <b>' + taka(s.fee) + '</b></span>' +
             (days > 0 ? '<span>•</span><span>' + (s.active ? 'পড়ানো হচ্ছে ' : 'পড়ানো হয়েছিল ') + bn(days) + ' দিন</span>' : '') +
           '</div>' +
+          (sched ? '<div class="stu-meta" style="margin-top:2px"><span>📅 ' + esc(sched) + '</span></div>' : '') +
           '<div class="stu-contacts">' +
             (s.phone ? '<a class="tel-link" href="tel:' + esc(s.phone) + '">📞 ছাত্র: ' + esc(s.phone) + '</a>' : '') +
             (s.gphone ? '<a class="tel-link" href="tel:' + esc(s.gphone) + '">📞 অভিভাবক: ' + esc(s.gphone) + '</a>' : '') +
@@ -326,9 +428,11 @@ function stuListHtml() {
 
 function vStu() {
   const isFormVisible = stuFormOpen || editId !== null;
-  const e = S.find(s => s.id === editId) || { name: '', cls: '', subject: '', phone: '', gphone: '', fee: '', active: true, joinDate: today() };
+  const e = S.find(s => s.id === editId) || { name: '', cls: '', subject: '', batch: '', time: '', days: [], targetClasses: '', phone: '', gphone: '', fee: '', active: true, joinDate: today() };
   const actCount = S.filter(s => s.active).length;
   const inactCount = S.length - actCount;
+  const existingBatches = [...new Set(S.map(s => s.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn'));
+  const eDays = Array.isArray(e.days) ? e.days : [];
 
   return '<section class="blk">' +
     '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">' +
@@ -352,9 +456,16 @@ function vStu() {
           '<label>পড়ানো শুরু করার তারিখ<input name="joinDate" type="date" max="' + today() + '" required value="' + esc(e.joinDate || today()) + '"></label>' +
           '<div class="two"><label>ক্লাস<input name="cls" maxlength="30" placeholder="যেমন: ৯ম শ্রেণি" value="' + esc(e.cls) + '"></label>' +
           '<label>বিষয়<input name="subject" maxlength="60" placeholder="যেমন: গণিত ও পদার্থ" value="' + esc(e.subject) + '"></label></div>' +
+          '<div class="two"><label>ব্যাচ (ঐচ্ছিক)<input name="batch" list="batch-list" maxlength="40" placeholder="যেমন: সকাল ৭টা" value="' + esc(e.batch || '') + '"></label>' +
+          '<label>সময় (ঐচ্ছিক)<input name="time" maxlength="30" placeholder="যেমন: বিকাল ৪:০০" value="' + esc(e.time || '') + '"></label></div>' +
+          '<datalist id="batch-list">' + existingBatches.map(b => '<option value="' + esc(b) + '">').join('') + '</datalist>' +
+          '<label>পড়ানোর বার (রুটিন — ঐচ্ছিক)<div class="day-picks">' +
+            WEEKDAYS.map(d => '<label class="day-pill"><input type="checkbox" name="days" value="' + d.i + '"' + (eDays.includes(d.i) ? ' checked' : '') + '><span>' + d.s + '</span></label>').join('') +
+          '</div></label>' +
           '<div class="two"><label>স্টুডেন্টের ফোন<input name="phone" type="tel" placeholder="017XXXXXXXX" value="' + esc(e.phone) + '"></label>' +
           '<label>অভিভাবকের ফোন<input name="gphone" type="tel" placeholder="018XXXXXXXX" value="' + esc(e.gphone) + '"></label></div>' +
-          '<label>মাসিক ফি (টাকা)<input name="fee" type="number" min="0" step="1" inputmode="numeric" placeholder="যেমন: ২০০০" required value="' + esc(e.fee) + '"></label>' +
+          '<div class="two"><label>মাসিক ফি (টাকা)<input name="fee" type="number" min="0" step="1" inputmode="numeric" placeholder="যেমন: ২০০০" required value="' + esc(e.fee) + '"></label>' +
+          '<label>টার্গেট ক্লাস (ঐচ্ছিক)<input name="targetClasses" type="number" min="0" step="1" inputmode="numeric" placeholder="যেমন: ১২ (মাসিক হলে খালি)" value="' + esc(e.targetClasses || '') + '"></label></div>' +
           '<label class="chk" style="margin:14px 0"><input name="active" type="checkbox"' + (e.active ? ' checked' : '') + '> এখনো নিয়মিত পড়ছে</label>' +
           '<div class="acts"><button class="btn primary" type="submit">সেভ করুন</button>' +
           '<button class="btn ghost" type="button" data-act="cancel">বাতিল</button></div>' +
@@ -367,22 +478,33 @@ function vStu() {
         '<button class="filter-btn ' + (stuFilter === 'active' ? 'on' : '') + '" data-act="stu-filter" data-filter="active">নিয়মিত (' + bn(actCount) + ')</button>' +
         '<button class="filter-btn ' + (stuFilter === 'inactive' ? 'on' : '') + '" data-act="stu-filter" data-filter="inactive">পড়া বন্ধ (' + bn(inactCount) + ')</button>' +
       '</div>' +
-      '<label style="margin-bottom:14px"><input type="search" id="stusearch" placeholder="নাম, ক্লাস, বিষয় বা ফোন দিয়ে খুঁজুন..." value="' + esc(stuSearch) + '"></label>' +
+      '<label style="margin-bottom:14px"><input type="search" id="stusearch" placeholder="নাম, ব্যাচ, ক্লাস, বিষয় বা ফোন দিয়ে খুঁজুন..." value="' + esc(stuSearch) + '"></label>' +
       '<div id="stu-list">' + stuListHtml() + '</div>' +
     '</section>';
 }
 
 function vAtt() {
-  const act = S.filter(s => s.active);
+  const actAll = S.filter(s => s.active);
+  const batches = [...new Set(actAll.map(s => s.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn'));
+  if (attBatch !== 'all' && !batches.includes(attBatch)) attBatch = 'all';
+  const hasRoutine = actAll.some(s => Array.isArray(s.days) && s.days.length > 0);
+  const attWday = weekdayOf(attDate);
+  const act = attFilteredStudents();
   const pr = act.filter(s => (attOf(s.id, attDate) || {}).status === 'p').length;
   const ab = act.filter(s => (attOf(s.id, attDate) || {}).status === 'a').length;
   const un = act.length - pr - ab;
 
   return '<section class="blk"><h2>হাজিরা</h2>' +
     '<label>তারিখ<input type="date" id="attd" max="' + today() + '" value="' + esc(attDate) + '"></label>' +
+    ((batches.length || hasRoutine) ? '<div class="filter-tabs" style="margin-top:10px;margin-bottom:4px">' +
+      (batches.length ? '<button class="filter-btn ' + (attBatch === 'all' ? 'on' : '') + '" data-act="att-batch" data-batch="all">সব ব্যাচ</button>' +
+        batches.map(b => '<button class="filter-btn ' + (attBatch === b ? 'on' : '') + '" data-act="att-batch" data-batch="' + esc(b) + '">' + esc(b) + '</button>').join('') : '') +
+      (hasRoutine ? '<button class="filter-btn ' + (attRoutineOnly ? 'on' : '') + '" data-act="att-routine">📅 ' + dayLabel(attWday) + 'বারের রুটিন</button>' : '') +
+    '</div>' : '') +
     (act.length ? '<div class="acts" style="margin-top:12px">' +
       '<button class="btn sm okb" data-act="att-all-p">সবাই উপস্থিত</button>' +
       '<button class="btn sm ghost danger" data-act="att-clear">হাজিরা মুছুন</button>' +
+      '<button class="btn sm ghost" data-act="att-summary">' + (attSummaryOpen ? 'সারসংক্ষেপ লুকান' : 'মাসিক সারসংক্ষেপ') + '</button>' +
     '</div>' +
     '<div class="acts" style="margin-top:12px;gap:6px">' +
       '<span class="pill ok">উপস্থিত ' + bn(pr) + '</span>' +
@@ -390,18 +512,36 @@ function vAtt() {
       (un > 0 ? '<span class="pill neutral">বাকি ' + bn(un) + '</span>' : '') +
     '</div>' : '') +
     '</section>' +
+    (attSummaryOpen && act.length ? (() => {
+      const m = attDate.slice(0, 7);
+      return '<section class="blk"><h2>এ মাসের উপস্থিতি (' + bn(m) + ')</h2>' +
+        act.map(s => {
+          const pCnt = A.filter(a => a.studentId === s.id && a.date.slice(0, 7) === m && a.status === 'p').length;
+          const aCnt = A.filter(a => a.studentId === s.id && a.date.slice(0, 7) === m && a.status === 'a').length;
+          const tot = pCnt + aCnt;
+          const pct = tot ? Math.round((pCnt / tot) * 100) : 0;
+          return '<div class="line"><span><b>' + esc(s.name) + '</b><small>' + esc(s.batch || s.cls || '') + '</small></span>' +
+            '<span class="acts" style="gap:6px"><span class="pill ok">উপস্থিত ' + bn(pCnt) + '</span>' +
+            '<span class="pill no">অনুপস্থিত ' + bn(aCnt) + '</span>' +
+            (tot ? '<span class="pill neutral">' + bn(pct) + '%</span>' : '') + '</span></div>';
+        }).join('') +
+      '</section>';
+    })() : '') +
     '<section class="blk">' + (act.length ? act.map(s => {
       const st = (attOf(s.id, attDate) || {}).status;
       const phone = s.gphone || s.phone;
       const waAbsent = (st === 'a' && phone) ? waLink(phone, 'আসসালামু আলাইকুম। আপনার সন্তান ' + s.name + ' আজ ' + bn(attDate) + ' তারিখে টিউশনে উপস্থিত ছিল না।') : null;
+      const cyc = classCycleProgress(s);
 
-      return '<div class="line"><span><b style="cursor:pointer;font-size:15px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b><small>' + esc(s.cls || 'ক্লাস উল্লেখ নেই') + '</small></span>' +
+      return '<div class="line"><span><b style="cursor:pointer;font-size:15px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
+        (cyc ? ' <span class="pill ' + (cyc.ready ? 'warn' : 'neutral') + '" style="font-size:11px">' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') +
+        '<small>' + esc([s.batch, s.time, s.cls].filter(Boolean).join(' • ') || 'ক্লাস উল্লেখ নেই') + '</small></span>' +
         '<span class="acts">' +
         '<button class="btn sm ' + (st === 'p' ? 'okb' : 'ghost') + '" data-act="att" data-st="p" data-id="' + esc(s.id) + '">উপস্থিত</button>' +
         '<button class="btn sm ' + (st === 'a' ? 'nob' : 'ghost') + '" data-act="att" data-st="a" data-id="' + esc(s.id) + '">অনুপস্থিত</button>' +
         (waAbsent ? '<a class="btn sm wa" target="_blank" href="' + waAbsent + '">নোটিশ</a>' : '') +
         '</span></div>';
-    }).join('') : empty('আগে স্টুডেন্ট যোগ করুন।')) + '</section>';
+    }).join('') : empty(actAll.length ? 'এই ফিল্টারে কোনো স্টুডেন্ট নেই।' : 'আগে স্টুডেন্ট যোগ করুন।')) + '</section>';
 }
 
 function vPay() {
@@ -409,17 +549,21 @@ function vPay() {
     ? S.filter(s => isEnrolledInMonth(s, payMonth) || paidOf(s.id, payMonth) > 0)
     : S.filter(s => (s.active && isEnrolledInMonth(s, payMonth)) || paidOf(s.id, payMonth) > 0);
   const list = P.filter(p => p.month === payMonth).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  const expList = X.filter(x => x.month === payMonth).sort((a, b) => b.date.localeCompare(a.date));
   const totalExp = targetList.reduce((a, s) => a + s.fee, 0);
   const totalColl = list.reduce((a, p) => a + p.amount, 0);
   const totalDue = targetList.reduce((a, s) => a + Math.max(0, s.fee - paidOf(s.id, payMonth)), 0);
+  const totalSpent = expList.reduce((a, x) => a + x.amount, 0);
+  const netIncome = totalColl - totalSpent;
 
-  return '<section class="blk"><h2>বেতন</h2>' +
+  return '<section class="blk"><h2>বেতন ও খরচ</h2>' +
     '<label>মাস নির্বাচন করুন<input type="month" id="paym" value="' + esc(payMonth) + '"></label>' +
     '<label class="chk" style="margin-top:10px;font-size:13.5px"><input type="checkbox" id="payinact"' + (payShowInactive ? ' checked' : '') + '> সাবেক / নিষ্ক্রিয় সব স্টুডেন্ট দেখান</label>' +
-    (targetList.length || list.length ? '<div class="acts" style="margin-top:12px;gap:6px">' +
+    (targetList.length || list.length || expList.length ? '<div class="acts" style="margin-top:12px;gap:6px">' +
       '<span class="pill neutral">প্রাপ্য ' + taka(totalExp) + '</span>' +
       '<span class="pill ok">আদায় ' + taka(totalColl) + '</span>' +
       '<span class="pill ' + (totalDue > 0 ? 'no' : 'ok') + '">বাকি ' + taka(totalDue) + '</span>' +
+      (totalSpent > 0 ? '<span class="pill warn">খরচ ' + taka(totalSpent) + '</span><span class="pill ' + (netIncome >= 0 ? 'ok' : 'no') + '">নিট আয় ' + taka(netIncome) + '</span>' : '') +
     '</div>' : '') +
     '</section>' +
     '<section class="blk">' + (targetList.length ? targetList.map(s => {
@@ -451,36 +595,60 @@ function vPay() {
       '<div class="line"><span>' + esc(sname(p.studentId)) + '<small>' + esc(bn(p.paidAt)) + ' (' + esc(p.method || 'ক্যাশ') + ')</small></span>' +
       '<span class="acts"><b style="font-size:15px">' + taka(p.amount) + '</b>' +
       '<button class="btn sm ghost" data-act="receipt" data-id="' + esc(p.id) + '">রসিদ</button>' +
-      '<button class="btn sm danger" data-act="delpay" data-id="' + esc(p.id) + '">মুছুন</button></span></div>').join('') : empty('এ মাসে এখনো কোনো জমা নেই।')) + '</section>';
+      '<button class="btn sm danger" data-act="delpay" data-id="' + esc(p.id) + '">মুছুন</button></span></div>').join('') : empty('এ মাসে এখনো কোনো জমা নেই।')) + '</section>' +
+    '<section class="blk">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+        '<h2 style="margin:0">এ মাসের টিউশন খরচ</h2>' +
+        '<button class="btn sm ' + (expFormOpen ? 'ghost' : 'primary') + '" data-act="toggle-exp-form">' + (expFormOpen ? 'বাতিল' : '+ খরচ যোগ') + '</button>' +
+      '</div>' +
+      (expFormOpen ? '<form id="xf" autocomplete="off" style="background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px;margin-bottom:12px">' +
+        '<label>খরচের বিবরণ<input name="title" required maxlength="60" placeholder="যেমন: যাতায়াত / শিট ফটোকপি"></label>' +
+        '<div class="two">' +
+          '<label>টাকা<input name="amount" type="number" min="1" step="1" inputmode="numeric" required placeholder="যেমন: ১০০"></label>' +
+          '<label>তারিখ<input name="date" type="date" max="' + today() + '" required value="' + (payMonth >= thisMonth() ? today() : payMonth + '-01') + '"></label>' +
+        '</div>' +
+        '<button class="btn sm primary" type="submit">খরচ সেভ করুন</button>' +
+      '</form>' : '') +
+      (expList.length ? expList.map(x =>
+        '<div class="line"><span>' + esc(x.title) + '<small>' + esc(bn(x.date)) + '</small></span>' +
+        '<span class="acts"><b class="no" style="font-size:15px">' + taka(x.amount) + '</b>' +
+        '<button class="btn sm danger" data-act="delexp" data-id="' + esc(x.id) + '">মুছুন</button></span></div>'
+      ).join('') : empty('এ মাসে কোনো খরচ লেখা হয়নি।')) +
+    '</section>';
 }
 
 function report(m = repMonth) {
   const rel = S.filter(s => (s.active && isEnrolledInMonth(s, m)) || paidOf(s.id, m) > 0 || A.some(a => a.studentId === s.id && a.date.slice(0, 7) === m));
   const col = P.filter(p => p.month === m).reduce((x, p) => x + p.amount, 0);
+  const spent = X.filter(x => x.month === m).reduce((a, x) => a + x.amount, 0);
   let out = 'টিউশন রিপোর্ট, ' + bn(m) + '\n\n', due = 0;
-  if (!rel.length) return out + 'এই মাসের কোনো তথ্য নেই।';
+  if (!rel.length && spent === 0) return out + 'এই মাসের কোনো তথ্য নেই।';
   rel.forEach(s => {
     const pd = paidOf(s.id, m), d = Math.max(0, s.fee - pd); due += d;
     const cnt = st => A.filter(a => a.studentId === s.id && a.date.slice(0, 7) === m && a.status === st).length;
     out += s.name + (s.cls ? ' (' + s.cls + ')' : '') + (s.active ? '' : ' [পড়া বন্ধ]') + '\n  ফি ' + taka(s.fee) + ', জমা ' + taka(pd) + ', বাকি ' + taka(d) +
       '\n  উপস্থিত ' + bn(cnt('p')) + ' দিন, অনুপস্থিত ' + bn(cnt('a')) + ' দিন\n';
   });
-  return out + '\nমোট আদায়: ' + taka(col) + '\nমোট বাকি: ' + taka(due);
+  return out + '\nমোট আদায়: ' + taka(col) + '\nমোট বাকি: ' + taka(due) + (spent > 0 ? '\nমোট খরচ: ' + taka(spent) + '\nনিট আয়: ' + taka(col - spent) : '');
 }
 const markBackup = () => { try { localStorage.setItem('lastBackup', today()); } catch (e) { /* ignore */ } };
 
 function tablesHtml() {
   const cnt = (id, st) => A.filter(a => a.studentId === id && a.status === st).length;
-  const stu = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.cls) + '</td><td>' + esc(x.subject) + '</td><td>' + esc(x.joinDate || '') + '</td><td>' + esc(x.phone || '') + '</td><td>' + esc(x.gphone || '') + '</td><td>' + taka(x.fee) + '</td><td>' + (x.active ? 'পড়ছে' : 'পড়ছে না') + '</td></tr>').join('');
+  const stu = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.cls) + '</td><td>' + esc(x.subject) + '</td><td>' + esc(x.batch || '') + '</td><td>' + esc(x.joinDate || '') + '</td><td>' + esc(x.phone || '') + '</td><td>' + esc(x.gphone || '') + '</td><td>' + taka(x.fee) + '</td><td>' + (x.active ? 'পড়ছে' : 'পড়ছে না') + '</td></tr>').join('');
   const att = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + bn(cnt(x.id, 'p')) + '</td><td>' + bn(cnt(x.id, 'a')) + '</td></tr>').join('');
   const pay = [...P].sort((a, b) => b.paidAt.localeCompare(a.paidAt)).map(x => '<tr><td>' + esc(bn(x.paidAt)) + '</td><td>' + esc(sname(x.studentId)) + '</td><td>' + esc(bn(x.month)) + '</td><td>' + esc(x.method || 'ক্যাশ') + '</td><td>' + taka(x.amount) + '</td></tr>').join('');
-  return '<h2>স্টুডেন্ট</h2><table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবকের ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + stu + '</table>' +
+  const exm = [...E].sort((a, b) => b.date.localeCompare(a.date)).map(x => '<tr><td>' + esc(bn(x.date)) + '</td><td>' + esc(sname(x.studentId)) + '</td><td>' + esc(x.title) + '</td><td>' + bn(x.marks) + ' / ' + bn(x.total) + '</td></tr>').join('');
+  const exp = [...X].sort((a, b) => b.date.localeCompare(a.date)).map(x => '<tr><td>' + esc(bn(x.date)) + '</td><td>' + esc(bn(x.month)) + '</td><td>' + esc(x.title) + '</td><td>' + taka(x.amount) + '</td></tr>').join('');
+  return '<h2>স্টুডেন্ট</h2><table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবকের ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + stu + '</table>' +
     '<h2>হাজিরা (মোট দিন)</h2><table><tr><th>নাম</th><th>উপস্থিত</th><th>অনুপস্থিত</th></tr>' + att + '</table>' +
-    '<h2>বেতন জমা</h2><table><tr><th>তারিখ</th><th>নাম</th><th>মাস</th><th>মেথড</th><th>টাকা</th></tr>' + pay + '</table>';
+    '<h2>বেতন জমা</h2><table><tr><th>তারিখ</th><th>নাম</th><th>মাস</th><th>মেথড</th><th>টাকা</th></tr>' + pay + '</table>' +
+    (E.length ? '<h2>পরীক্ষা ও রেজাল্ট</h2><table><tr><th>তারিখ</th><th>নাম</th><th>পরীক্ষা</th><th>নম্বর</th></tr>' + exm + '</table>' : '') +
+    (X.length ? '<h2>টিউশন খরচ</h2><table><tr><th>তারিখ</th><th>মাস</th><th>বিবরণ</th><th>টাকা</th></tr>' + exp + '</table>' : '');
 }
 
 function backupHtml() {
-  const data = { app: 'tuition', version: 1, exported: new Date().toISOString(), students: S, attendance: A, payments: P };
+  const data = { app: 'tuition', version: 3, exported: new Date().toISOString(), students: S, attendance: A, payments: P, exams: E, expenses: X };
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   return '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">' +
     '<title>টিউশন ব্যাকআপ ' + today() + '</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:720px;margin:auto;padding:16px}h1{font-size:20px}h2{font-size:17px;margin-top:24px}' +
@@ -524,17 +692,20 @@ function vLedger(id) {
   if (!s) return '';
   const atts = A.filter(a => a.studentId === id).sort((a, b) => b.date.localeCompare(a.date));
   const pays = P.filter(p => p.studentId === id).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  const exams = E.filter(e => e.studentId === id).sort((a, b) => b.date.localeCompare(a.date));
   const pCount = atts.filter(a => a.status === 'p').length;
   const aCount = atts.filter(a => a.status === 'a').length;
   const totalClasses = pCount + aCount;
   const attRate = totalClasses ? Math.round((pCount / totalClasses) * 100) : 0;
   const totalPaid = pays.reduce((sum, p) => sum + p.amount, 0);
   const days = daysStudying(s.joinDate, s.createdAt);
+  const cyc = classCycleProgress(s);
+  const sched = [daysLabel(s.days), s.time].filter(Boolean).join(' • ');
 
   const phone = s.gphone || s.phone;
   const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম, ' + s.name + '-এর বিষয়ে যোগাযোগ করছি।') : null;
 
-  return '<div class="modal-overlay" data-act="close-ledger">' +
+  return '<div class="modal-overlay no-print" data-act="close-ledger">' +
     '<div class="modal" onclick="event.stopPropagation()">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--bd);padding-bottom:10px">' +
         '<h2 style="margin:0;font-size:18px">' + esc(s.name) + ' এর খাতা</h2>' +
@@ -544,9 +715,14 @@ function vLedger(id) {
         '<div><small class="mu">ক্লাস ও বিষয়</small><div><b>' + esc([s.cls, s.subject].filter(Boolean).join(', ') || 'সাধারণ') + '</b></div></div>' +
         '<div><small class="mu">মাসিক ফি</small><div><b>' + taka(s.fee) + '</b></div></div>' +
       '</div>' +
+      ((s.batch || sched) ? '<div class="two" style="margin-bottom:12px">' +
+        '<div><small class="mu">ব্যাচ</small><div>' + esc(s.batch || 'উল্লেখ নেই') + '</div></div>' +
+        '<div><small class="mu">রুটিন ও সময়</small><div>' + esc(sched || 'উল্লেখ নেই') + '</div></div>' +
+      '</div>' : '') +
       '<div class="two" style="margin-bottom:12px">' +
         '<div><small class="mu">শুরুর তারিখ</small><div>' + esc(bn(s.joinDate || '')) + ' (' + bn(days) + ' দিন)</div></div>' +
-        '<div><small class="mu">বর্তমান অবস্থা</small><div>' + (s.active ? '<span class="pill ok">পড়ছে</span>' : '<span class="pill neutral">পড়া বন্ধ</span>') + '</div></div>' +
+        '<div><small class="mu">বর্তমান অবস্থা</small><div>' + (s.active ? '<span class="pill ok">পড়ছে</span>' : '<span class="pill neutral">পড়া বন্ধ</span>') +
+        (cyc ? ' <span class="pill ' + (cyc.ready ? 'warn' : 'neutral') + '">ক্লাস ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') + '</div></div>' +
       '</div>' +
       '<div style="margin-bottom:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
         (s.phone ? '<a class="tel-link" href="tel:' + esc(s.phone) + '">📞 ছাত্র: ' + esc(s.phone) + '</a>' : '') +
@@ -556,6 +732,44 @@ function vLedger(id) {
       '<div class="stats" style="margin-bottom:16px">' +
         '<div class="stat"><small>মোট হাজিরা</small><b>' + bn(pCount) + ' দিন</b><span style="font-size:12px;color:var(--mu)">অনুপস্থিত ' + bn(aCount) + ' (' + bn(attRate) + '%)</span></div>' +
         '<div class="stat"><small>মোট পরিশোধ</small><b class="ok">' + taka(totalPaid) + '</b><span style="font-size:12px;color:var(--mu)">' + bn(pays.length) + ' বার জমা</span></div>' +
+        '<div class="stat"><small>মোট পরীক্ষা</small><b>' + bn(exams.length) + ' টি</b><span style="font-size:12px;color:var(--mu)">' + (exams.length ? 'সর্বশেষ ' + bn(Math.round((exams[0].marks / exams[0].total) * 100)) + '%' : 'তথ্য নেই') + '</span></div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px">' +
+        '<h2 style="font-size:15px;margin:0">পড়ার নোট ও হোমওয়ার্ক</h2>' +
+        '<span class="acts" style="gap:6px">' +
+          (s.note && phone ? '<a class="btn sm wa" target="_blank" href="' + waLink(phone, 'আসসালামু আলাইকুম। ' + s.name + '-এর পড়া ও হোমওয়ার্ক' + (s.noteDate ? ' (' + bn(s.noteDate) + ')' : '') + ':\n' + s.note) + '">পাঠান</a>' : '') +
+          '<button class="btn sm ' + (noteFormOpen ? 'ghost' : 'primary') + '" data-act="toggle-note-form">' + (noteFormOpen ? 'বাতিল' : (s.note ? 'বদলান' : '+ নোট লিখুন')) + '</button>' +
+        '</span>' +
+      '</div>' +
+      (noteFormOpen ? '<form id="nf" data-id="' + esc(s.id) + '" autocomplete="off" style="background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px;margin-bottom:12px">' +
+        '<label>আজকের পড়া / হোমওয়ার্ক<textarea name="note" rows="3" maxlength="400" placeholder="যেমন: অনুশীলনী ৩.২ এর ১-১০ নং অংক করা" style="display:block;width:100%;margin-top:5px;padding:10px;font:inherit;color:var(--tx);background:var(--sf);border:1.5px solid var(--bd);border-radius:var(--radius)">' + esc(s.note || '') + '</textarea></label>' +
+        '<button class="btn sm primary" type="submit">নোট সেভ করুন</button>' +
+      '</form>' : '') +
+      '<div style="border:1px solid var(--bd);border-radius:var(--radius);padding:8px 10px;margin-bottom:14px;background:var(--bg);font-size:14px">' +
+        (s.note ? '<div style="white-space:pre-wrap">' + esc(s.note) + '</div>' + (s.noteDate ? '<small class="mu" style="display:block;margin-top:4px">আপডেট: ' + esc(bn(s.noteDate)) + '</small>' : '') : empty('কোনো পড়ার নোট বা হোমওয়ার্ক লেখা হয়নি।')) +
+      '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px">' +
+        '<h2 style="font-size:15px;margin:0">পরীক্ষা ও রেজাল্ট</h2>' +
+        '<button class="btn sm ' + (examFormOpen ? 'ghost' : 'primary') + '" data-act="toggle-exam-form">' + (examFormOpen ? 'বাতিল' : '+ নম্বর যোগ') + '</button>' +
+      '</div>' +
+      (examFormOpen ? '<form id="ef" data-id="' + esc(s.id) + '" autocomplete="off" style="background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px;margin-bottom:12px">' +
+        '<label>পরীক্ষার নাম / বিষয়<input name="title" required maxlength="60" placeholder="যেমন: অধ্যায় ৩ টেস্ট"></label>' +
+        '<div class="two">' +
+          '<label>প্রাপ্ত নম্বর<input name="marks" type="number" min="0" step="any" inputmode="decimal" required placeholder="যেমন: ১৮"></label>' +
+          '<label>মোট নম্বর<input name="total" type="number" min="1" step="any" inputmode="decimal" required placeholder="যেমন: ২০"></label>' +
+        '</div>' +
+        '<label>তারিখ<input name="date" type="date" max="' + today() + '" required value="' + today() + '"></label>' +
+        '<button class="btn sm primary" type="submit">নম্বর সেভ করুন</button>' +
+      '</form>' : '') +
+      '<div style="max-height:160px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--radius);padding:4px 10px;margin-bottom:14px">' +
+        (exams.length ? exams.map(ex => {
+          const pct = Math.round((ex.marks / ex.total) * 100);
+          const waRes = phone ? waLink(phone, 'আসসালামু আলাইকুম। ' + s.name + ' গত ' + bn(ex.date) + ' তারিখের "' + ex.title + '" পরীক্ষায় ' + bn(ex.total) + '-এর মধ্যে ' + bn(ex.marks) + ' (' + bn(pct) + '%) নম্বর পেয়েছে।') : null;
+          return '<div class="line" style="padding:8px 0"><span><b>' + esc(ex.title) + '</b><small>' + esc(bn(ex.date)) + ' • ' + bn(ex.marks) + '/' + bn(ex.total) + ' (' + bn(pct) + '%)</small></span>' +
+            '<span class="acts">' +
+            (waRes ? '<a class="btn sm wa" target="_blank" href="' + waRes + '">পাঠান</a>' : '') +
+            '<button class="btn sm danger" data-act="delexam" data-id="' + esc(ex.id) + '">মুছুন</button></span></div>';
+        }).join('') : empty('এখনো কোনো পরীক্ষার নম্বর যোগ করা হয়নি।')) +
       '</div>' +
       '<h2 style="font-size:15px;margin:16px 0 8px">পেমেন্টের ইতিহাস</h2>' +
       '<div style="max-height:160px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--radius);padding:4px 10px;margin-bottom:14px">' +
@@ -623,7 +837,7 @@ function render() {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (receiptId) { receiptId = null; render(); }
-  else if (ledgerId) { ledgerId = null; render(); }
+  else if (ledgerId) { ledgerId = null; examFormOpen = false; noteFormOpen = false; render(); }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'stusearch') {
@@ -638,7 +852,7 @@ document.addEventListener('click', safe(async e => {
   if (nb) {
     tab = nb.dataset.tab;
     if (tab !== 'stu') { editId = null; stuFormOpen = false; }
-    ledgerId = null; receiptId = null;
+    ledgerId = null; receiptId = null; examFormOpen = false; noteFormOpen = false;
     render();
     window.scrollTo(0, 0);
     return;
@@ -655,6 +869,42 @@ document.addEventListener('click', safe(async e => {
     stuFilter = t.dataset.filter;
     render();
   }
+  else if (act === 'att-batch') {
+    attBatch = t.dataset.batch || 'all';
+    render();
+  }
+  else if (act === 'att-routine') {
+    attRoutineOnly = !attRoutineOnly;
+    render();
+  }
+  else if (act === 'att-summary') {
+    attSummaryOpen = !attSummaryOpen;
+    render();
+  }
+  else if (act === 'toggle-exam-form') {
+    examFormOpen = !examFormOpen;
+    render();
+  }
+  else if (act === 'toggle-note-form') {
+    noteFormOpen = !noteFormOpen;
+    render();
+  }
+  else if (act === 'toggle-exp-form') {
+    expFormOpen = !expFormOpen;
+    render();
+  }
+  else if (act === 'delexp') {
+    if (!confirm('এই খরচের হিসাব মুছবেন?')) return;
+    await del('expenses', id);
+    await load();
+    toast('মুছে ফেলা হয়েছে');
+  }
+  else if (act === 'delexam') {
+    if (!confirm('এই পরীক্ষার নম্বর মুছবেন?')) return;
+    await del('exams', id);
+    await load();
+    toast('মুছে ফেলা হয়েছে');
+  }
   else if (act === 'edit') {
     editId = id;
     stuFormOpen = true;
@@ -666,14 +916,14 @@ document.addEventListener('click', safe(async e => {
     stuFormOpen = false;
     render();
   }
-  else if (act === 'ledger') { ledgerId = id; render(); }
-  else if (act === 'close-ledger') { ledgerId = null; render(); }
+  else if (act === 'ledger') { ledgerId = id; examFormOpen = false; noteFormOpen = false; render(); }
+  else if (act === 'close-ledger') { ledgerId = null; examFormOpen = false; noteFormOpen = false; render(); }
   else if (act === 'receipt') { receiptId = id; render(); }
   else if (act === 'close-receipt') { receiptId = null; render(); }
   else if (act === 'goto-pay') {
     if (t.dataset.month) payMonth = t.dataset.month;
     tab = 'pay';
-    ledgerId = null; receiptId = null;
+    ledgerId = null; receiptId = null; examFormOpen = false; noteFormOpen = false;
     render();
     window.scrollTo(0, 0);
   }
@@ -689,20 +939,25 @@ document.addEventListener('click', safe(async e => {
     if (r && r.status === t.dataset.st) await del('attendance', key);
     else await put('attendance', { key, studentId: id, date: attDate, status: t.dataset.st });
     await load();
+  } else if (act === 'att-today-p') {
+    const d = today();
+    await put('attendance', { key: id + '|' + d, studentId: id, date: d, status: 'p' });
+    await load();
+    toast('উপস্থিত করা হয়েছে');
   } else if (act === 'att-all-p') {
-    const actStudents = S.filter(s => s.active);
+    const actStudents = attFilteredStudents();
     if (!actStudents.length) return toast('কোনো সক্রিয় স্টুডেন্ট নেই');
-    await multi((s, a, p) => {
+    await multi((s, a) => {
       actStudents.forEach(st => {
         a.put({ key: st.id + '|' + attDate, studentId: st.id, date: attDate, status: 'p' });
       });
     });
     await load();
-    toast('সবাইকে উপস্থিত করা হয়েছে');
+    toast(bn(actStudents.length) + ' জনকে উপস্থিত করা হয়েছে');
   } else if (act === 'att-clear') {
-    const actStudents = S.filter(s => s.active);
+    const actStudents = attFilteredStudents();
     if (!actStudents.length) return toast('কোনো সক্রিয় স্টুডেন্ট নেই');
-    await multi((s, a, p) => {
+    await multi((s, a) => {
       actStudents.forEach(st => {
         a.delete(st.id + '|' + attDate);
       });
@@ -769,18 +1024,81 @@ document.addEventListener('click', safe(async e => {
 }));
 
 document.addEventListener('submit', safe(async e => {
+  if (e.target.id === 'nf') {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const studentId = e.target.dataset.id;
+    const stu = S.find(s => s.id === studentId);
+    if (!stu) return toast('স্টুডেন্টের তথ্য পাওয়া যায়নি');
+    const note = String(f.get('note') || '').trim();
+    await put('students', { ...stu, note, noteDate: note ? today() : '' });
+    noteFormOpen = false;
+    await load();
+    toast('নোট সেভ হয়েছে');
+    return;
+  }
+  if (e.target.id === 'xf') {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const title = String(f.get('title') || '').trim();
+    const amount = Number(f.get('amount'));
+    const date = String(f.get('date') || today());
+    if (!title) return toast('খরচের বিবরণ লিখুন');
+    if (!Number.isInteger(amount) || amount <= 0) return toast('সঠিক টাকার অঙ্ক দিন');
+    if (!date || date > today()) return toast('সঠিক তারিখ দিন');
+    await put('expenses', { id: uid(), title, amount, month: payMonth, date });
+    expFormOpen = false;
+    await load();
+    toast('খরচ সেভ হয়েছে');
+    return;
+  }
+  if (e.target.id === 'ef') {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const studentId = e.target.dataset.id;
+    const title = String(f.get('title') || '').trim();
+    const marks = Number(f.get('marks'));
+    const total = Number(f.get('total'));
+    const date = String(f.get('date') || today());
+    if (!title) return toast('পরীক্ষার নাম লিখুন');
+    if (!Number.isFinite(total) || total <= 0) return toast('সঠিক মোট নম্বর দিন');
+    if (!Number.isFinite(marks) || marks < 0 || marks > total) return toast('প্রাপ্ত নম্বর ০ থেকে মোট নম্বরের মধ্যে দিন');
+    if (!date || date > today()) return toast('সঠিক তারিখ দিন');
+    await put('exams', { id: uid(), studentId, title, marks, total, date });
+    examFormOpen = false;
+    await load();
+    toast('নম্বর সেভ হয়েছে');
+    return;
+  }
   if (e.target.id !== 'sf') return;
   e.preventDefault();
   const f = new FormData(e.target), name = String(f.get('name')).trim(), fee = Number(f.get('fee'));
   const joinDate = String(f.get('joinDate') || '');
+  const tcRaw = String(f.get('targetClasses') || '').trim();
+  const targetClasses = tcRaw ? Number(tcRaw) : 0;
+  const days = f.getAll('days').map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6);
   if (!joinDate || joinDate > today()) return toast('সঠিক শুরুর তারিখ দিন');
   if (!name) return toast('নাম লিখুন');
   if (!Number.isInteger(fee) || fee < 0) return toast('ফি পূর্ণ সংখ্যায় দিন');
+  if (!Number.isInteger(targetClasses) || targetClasses < 0) return toast('টার্গেট ক্লাস পূর্ণ সংখ্যায় দিন');
   const old = S.find(s => s.id === editId);
   await put('students', {
-    id: old ? old.id : uid(), name, joinDate, cls: String(f.get('cls')).trim(), subject: String(f.get('subject')).trim(),
-    phone: String(f.get('phone')).trim(), gphone: String(f.get('gphone')).trim(), fee,
-    active: f.get('active') === 'on', createdAt: old ? old.createdAt : Date.now()
+    id: old ? old.id : uid(),
+    name,
+    joinDate,
+    cls: String(f.get('cls')).trim(),
+    subject: String(f.get('subject')).trim(),
+    batch: String(f.get('batch') || '').trim(),
+    time: String(f.get('time') || '').trim(),
+    days,
+    targetClasses,
+    note: old ? (old.note || '') : '',
+    noteDate: old ? (old.noteDate || '') : '',
+    phone: String(f.get('phone')).trim(),
+    gphone: String(f.get('gphone')).trim(),
+    fee,
+    active: f.get('active') === 'on',
+    createdAt: old ? old.createdAt : Date.now()
   });
   editId = null;
   stuFormOpen = false;

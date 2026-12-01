@@ -347,6 +347,43 @@ input:not([type=checkbox]):focus, select:focus {
 }
 .chk input { width: auto; margin: 0; }
 
+.day-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.day-pill {
+  margin: 0;
+  cursor: pointer;
+}
+.day-pill input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.day-pill span {
+  display: inline-block;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--bd);
+  background: var(--sf);
+  color: var(--mu);
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.day-pill input:checked + span {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--on);
+}
+.day-pill input:focus-visible + span {
+  outline: 3px solid var(--hl);
+  outline-offset: 2px;
+}
+
 .btn {
   font: inherit;
   font-size: 14px;
