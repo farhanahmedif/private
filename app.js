@@ -160,6 +160,39 @@ const sname = id => (S.find(s => s.id === id) || {}).name || '?';
 const attOf = (id, d) => A.find(a => a.key === id + '|' + d);
 const empty = t => '<p class="mu" style="margin:8px 0">' + t + '</p>';
 
+// ---------- export helpers ----------
+function downloadCSV(filename, rows) {
+  if (!rows || !rows.length) return toast('রপ্তানি করতে ডেটা নেই');
+  const cols = Object.keys(rows[0]);
+  const escCsv = v => {
+    const s = String(v == null ? '' : v);
+    if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  };
+  const lines = [cols.join(',')];
+  rows.forEach(r => lines.push(cols.map(c => escCsv(r[c])).join(',')));
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' }); // BOM for Excel
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(filename + '.csv রপ্তানি করা হয়েছে');
+}
+
+function printSection(title, html) {
+  const win = window.open('', '', 'width=800,height=800');
+  win.document.write('<html><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
+    '<style>body{font:14px/1.6 system-ui,sans-serif;padding:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 8px;text-align:left;font-size:13px}th{background:#eee}h1{font-size:18px;margin-bottom:8px}small{color:#666}.nobreak{page-break-inside:avoid}</style></head><body>' +
+    '<h1>' + esc(title) + '</h1><small>তারিখ: ' + bn(today()) + '</small>' + html + '</body></html>');
+  win.document.close();
+  win.focus();
+  setTimeout(() => { win.print(); }, 500);
+}
+
 function localDateStr(ts) {
   const d = new Date(ts);
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -353,7 +386,7 @@ function vDash() {
           '<button class="btn sm primary" data-act="goto-pay" data-month="' + esc(x.month) + '">জমা নিন</button></span></div>';
       }).join('') +
     '</section>' : '') +
-    '<section class="blk"><h2>এ মাসের বাকির তালিকা (' + bn(dues.length) + ')</h2>' + (dues.length ? dues.map(x => {
+    '<section class="blk"><h2>এ মাসের বকেয়ার তালিকা (' + bn(dues.length) + ')</h2>' + (dues.length ? dues.map(x => {
       const phone = x.s.gphone || x.s.phone;
       const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম। ' + x.s.name + '-এর ' + bn(m) + ' মাসের টিউশন ফি ' + taka(x.due) + ' বাকি রয়েছে। অনুগ্রহ করে সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।') : null;
       return '<div class="line"><span><b style="cursor:pointer" data-act="ledger" data-id="' + esc(x.s.id) + '">' + esc(x.s.name) + '</b><small>' + esc(x.s.cls || 'ক্লাস উল্লেখ নেই') + '</small></span>' +
@@ -361,6 +394,11 @@ function vDash() {
         (wa ? '<a class="btn sm wa" target="_blank" href="' + wa + '">তাগিদ</a>' : '') +
         '<button class="btn sm ghost" data-act="ledger" data-id="' + esc(x.s.id) + '">খাতা</button></span></div>';
     }).join('') : empty('এ মাসে কারও বাকি নেই।')) + '</section>';
+}
+
+function avatarGrad(name) {
+  const c = String(name || "?").trim().toUpperCase().charCodeAt(0) || 63;
+  return "grad-" + (((c - 65) % 8) + 1);
 }
 
 function stuListHtml() {
@@ -381,50 +419,63 @@ function stuListHtml() {
   }
 
   if (!list.length) {
-    return empty(q ? 'কোনো স্টুডেন্ট পাওয়া যায়নি।' : 'এই ক্যাটাগরিতে কোনো স্টুডেন্ট নেই।');
+    return '<div class="empty-state">' +
+      (q ? '<b>কোনো স্টুডেন্ট পাওয়া যায়নি।</b><p style="margin:4px 0 0;font-size:13px">অন্য কিওয়ার্ড চেষ্টা করুন অথবা ফিল্টার বদলুন।</p>' :
+        '<b>এই ক্যাটাগরিতে কোনো স্টুডেন্ট নেই।</b><p style="margin:4px 0 0;font-size:13px">নতুন স্টুডেন্ট যোগ করার জন্য “নতুন স্টুডেন্ট যোগ করুন” বাটনে চাপুন।</p>') +
+      '</div>';
   }
 
-  return list.map(s => {
-    const days = daysStudying(s.joinDate, s.createdAt);
-    const initial = (s.name || '?').trim().charAt(0);
-    const sched = [daysLabel(s.days), s.time].filter(Boolean).join(' • ');
+  const curM = thisMonth();
+  return '<div class="stu-grid">' + list.map(s => {
+    const grad = avatarGrad(s.name);
+    const initial = (s.name || "?").trim().charAt(0).toUpperCase();
+    const sched = [daysLabel(s.days), s.time].filter(Boolean).join(" • ");
     const cyc = s.active ? classCycleProgress(s) : null;
-    const wa = (s.gphone || s.phone) ? waLink(s.gphone || s.phone, 'আসসালামু আলাইকুম, ' + s.name + '-এর বিষয়ে যোগাযোগ করছি।') : null;
+    const due = s.fee - paidOf(s.id, curM);
+    const pending = due > 0 ? '<span class="stu-quick"><span style="color:var(--no)">●</span> বাকি ' + taka(due) + '</span>' : "";
+    const pCnt = A.filter(a => a.studentId === s.id && a.status === "p").length;
+    const aCnt = A.filter(a => a.studentId === s.id && a.status === "a").length;
+    const tot = pCnt + aCnt;
+    const attRate = tot ? Math.round((pCnt / tot) * 100) + "%" : "—";
+    const phone = s.gphone || s.phone;
+    const wa = phone ? waLink(phone, "আসসালামু আলাইকুম, " + s.name + "-এর বিষয়ে যোগাযোগ করছি।") : null;
 
     return '<div class="stu-card">' +
-      '<div style="display:flex;gap:12px;align-items:flex-start">' +
-        '<div class="stu-avatar">' + esc(initial) + '</div>' +
+      '<div class="stu-card-header">' +
+        '<div class="stu-avatar ' + grad + '">' + esc(initial) + '</div>' +
         '<div style="flex:1;min-width:0">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
-            '<b style="cursor:pointer;font-size:16px" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
-            '<span class="acts" style="gap:4px">' +
-              (cyc ? '<span class="pill ' + (cyc.ready ? 'warn' : 'neutral') + '" style="font-size:11px">ক্লাস ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') +
-              (s.active ? '<span class="pill ok" style="font-size:11px">পড়ছে</span>' : '<span class="pill neutral" style="font-size:11px">পড়া বন্ধ</span>') +
-            '</span>' +
+          '<div class="stu-name-row">' +
+            '<h3 class="stu-name" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</h3>' +
+            '<span class="stu-status ' + (s.active ? "active" : "inactive") + '">' + (s.active ? "নিয়মিত" : "পড়া বন্ধ") + '</span>' +
           '</div>' +
-          '<div class="stu-meta">' +
-            '<span>' + esc([s.cls, s.subject].filter(Boolean).join(', ') || 'সাধারণ') + '</span>' +
-            (s.batch ? '<span>•</span><span>ব্যাচ: <b>' + esc(s.batch) + '</b></span>' : '') +
-            '<span>•</span>' +
-            '<span>ফি: <b>' + taka(s.fee) + '</b></span>' +
-            (days > 0 ? '<span>•</span><span>' + (s.active ? 'পড়ানো হচ্ছে ' : 'পড়ানো হয়েছিল ') + bn(days) + ' দিন</span>' : '') +
+          '<div class="stu-meta-row">' +
+            (s.cls ? '<span>' + esc(s.cls) + '</span>' : "") +
+            (s.subject ? '<span class="dot">•</span><span>' + esc(s.subject) + '</span>' : "") +
+            (s.batch ? '<span class="dot">•</span><span>ব্যাচ: ' + esc(s.batch) + '</span>' : "") +
           '</div>' +
-          (sched ? '<div class="stu-meta" style="margin-top:2px"><span>📅 ' + esc(sched) + '</span></div>' : '') +
-          '<div class="stu-contacts">' +
-            (s.phone ? '<a class="tel-link" href="tel:' + esc(s.phone) + '">📞 ছাত্র: ' + esc(s.phone) + '</a>' : '') +
-            (s.gphone ? '<a class="tel-link" href="tel:' + esc(s.gphone) + '">📞 অভিভাবক: ' + esc(s.gphone) + '</a>' : '') +
-            (wa ? '<a class="btn sm wa" target="_blank" href="' + wa + '">WhatsApp</a>' : '') +
-          '</div>' +
-          '<div class="stu-actions">' +
-            '<button class="btn sm ghost" data-act="ledger" data-id="' + esc(s.id) + '">📋 খাতা</button>' +
-            '<button class="btn sm ghost" data-act="edit" data-id="' + esc(s.id) + '">✏️ তথ্য বদলান</button>' +
-            '<button class="btn sm danger" data-act="delstu" data-id="' + esc(s.id) + '">🗑️ মুছুন</button>' +
-          '</div>' +
+          (sched ? '<div class="stu-schedule">📅 ' + esc(sched) + '</div>' : "") +
+          '<div class="stu-fee">ফি: ' + taka(s.fee) + (s.fee <= 0 ? " (বিনামূল্যে)" : "") + '</div>' +
         '</div>' +
       '</div>' +
+      '<div class="stu-card-body">' +
+        (s.phone ? '<div class="stu-meta-row" style="font-size:12px"><span>📞 ' + esc(s.phone) + '</span></div>' : "") +
+        (s.gphone ? '<div class="stu-meta-row" style="font-size:12px"><span>👨‍👩‍👧 অভিভাবক: ' + esc(s.gphone) + '</span></div>' : "") +
+        '<div class="stu-quick">' +
+          '<span>হাজিরা: <b>' + attRate + '</b></span>' +
+          (cyc ? '<span>ক্লাস: ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : "") +
+          pending +
+        '</div>' +
+      '</div>' +
+      '<div class="stu-card-footer">' +
+        (wa ? '<a class="stu-btn wa" target="_blank" href="' + wa + '">WhatsApp</a>' : "") +
+        '<button class="stu-btn ghost" data-act="ledger" data-id="' + esc(s.id) + '">খাতা</button>' +
+        '<button class="stu-btn ghost" data-act="edit" data-id="' + esc(s.id) + '">সंपাদনা</button>' +
+        '<button class="stu-btn danger" data-act="delstu" data-id="' + esc(s.id) + '">মুছুন</button>' +
+      '</div>' +
     '</div>';
-  }).join('');
+  }).join("") + '</div>';
 }
+
 
 function vStu() {
   const isFormVisible = stuFormOpen || editId !== null;
@@ -443,6 +494,8 @@ function vStu() {
       '<button class="btn sm ' + (isFormVisible ? 'ghost' : 'primary') + '" data-act="toggle-stu-form">' +
         (isFormVisible ? '✕ ফর্ম লুকান' : '+ নতুন স্টুডেন্ট যোগ করুন') +
       '</button>' +
+      '<button class="btn sm ghost" data-act="exp-csv-stu">স্টুডেন্ট CSV</button>' +
+      '<button class="btn sm ghost" data-act="print-stu">স্টুডেন্ট প্রিন্ট</button>' +
     '</div>' +
     '</section>' +
     (isFormVisible ?
@@ -453,7 +506,7 @@ function vStu() {
         '</div>' +
         '<form id="sf" autocomplete="off">' +
           '<label>নাম<input name="name" required maxlength="80" placeholder="যেমন: ফারহান আহমেদ" value="' + esc(e.name) + '"></label>' +
-          '<label>পড়ানো শুরু করার তারিখ<input name="joinDate" type="date" max="' + today() + '" required value="' + esc(e.joinDate || today()) + '"></label>' +
+          '<label>পড়ানো শুরু করার তারিখ<input name="joinDate" type="date" max="' + today() + '" required value="' + esc(e.joinDate || (e.createdAt ? localDateStr(e.createdAt) : today())) + '"></label>' +
           '<div class="two"><label>ক্লাস<input name="cls" maxlength="30" placeholder="যেমন: ৯ম শ্রেণি" value="' + esc(e.cls) + '"></label>' +
           '<label>বিষয়<input name="subject" maxlength="60" placeholder="যেমন: গণিত ও পদার্থ" value="' + esc(e.subject) + '"></label></div>' +
           '<div class="two"><label>ব্যাচ (ঐচ্ছিক)<input name="batch" list="batch-list" maxlength="40" placeholder="যেমন: সকাল ৭টা" value="' + esc(e.batch || '') + '"></label>' +
@@ -564,6 +617,11 @@ function vPay() {
       '<span class="pill ok">আদায় ' + taka(totalColl) + '</span>' +
       '<span class="pill ' + (totalDue > 0 ? 'no' : 'ok') + '">বাকি ' + taka(totalDue) + '</span>' +
       (totalSpent > 0 ? '<span class="pill warn">খরচ ' + taka(totalSpent) + '</span><span class="pill ' + (netIncome >= 0 ? 'ok' : 'no') + '">নিট আয় ' + taka(netIncome) + '</span>' : '') +
+    '</div>' : '') +
+    (list.length || expList.length ? '<div class="acts" style="margin-top:12px;gap:6px">' +
+      '<button class="btn sm ghost" data-act="exp-csv-pay">পেমেন্ট CSV</button>' +
+      '<button class="btn sm ghost" data-act="exp-csv-exp">খরচ CSV</button>' +
+      '<button class="btn sm ghost" data-act="print-pay">প্রিন্ট রিপোর্ট</button>' +
     '</div>' : '') +
     '</section>' +
     '<section class="blk">' + (targetList.length ? targetList.map(s => {
@@ -706,7 +764,7 @@ function vLedger(id) {
   const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম, ' + s.name + '-এর বিষয়ে যোগাযোগ করছি।') : null;
 
   return '<div class="modal-overlay no-print" data-act="close-ledger">' +
-    '<div class="modal" onclick="event.stopPropagation()">' +
+    '<div class="modal">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--bd);padding-bottom:10px">' +
         '<h2 style="margin:0;font-size:18px">' + esc(s.name) + ' এর খাতা</h2>' +
         '<button class="btn sm ghost" data-act="close-ledger">✕ বন্ধ</button>' +
@@ -801,7 +859,7 @@ function vReceipt(id) {
   const wa = phone ? waLink(phone, text) : null;
 
   return '<div class="modal-overlay receipt-overlay" data-act="close-receipt">' +
-    '<div class="modal" style="max-width:400px" onclick="event.stopPropagation()">' +
+    '<div class="modal" style="max-width:400px">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--bd);padding-bottom:10px">' +
         '<h2 style="margin:0;font-size:17px">মানি রসিদ</h2>' +
         '<button class="btn sm ghost no-print" data-act="close-receipt">✕ বন্ধ</button>' +
@@ -860,6 +918,7 @@ document.addEventListener('click', safe(async e => {
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act, id = t.dataset.id;
+    if (t.classList.contains('modal-overlay') && e.target !== t) return;
   if (act === 'toggle-stu-form') {
     stuFormOpen = !stuFormOpen;
     if (!stuFormOpen) editId = null;
@@ -930,6 +989,55 @@ document.addEventListener('click', safe(async e => {
   else if (act === 'copy-receipt') {
     await navigator.clipboard.writeText(t.dataset.text || '');
     toast('রসিদ কপি হয়েছে');
+  }
+  else if (act === 'exp-csv-stu') {
+    downloadCSV('স্টুডেন্ট_তালিকা_' + today(), S.map(s => ({
+      নাম: s.name,
+      ক্লাস: s.cls,
+      বিষয়: s.subject,
+      ব্যাচ: s.batch,
+      সময়: s.time,
+      শুরুর_তারিখ: s.joinDate,
+      ফোন: s.phone,
+      অভিভাবকের_ফোন: s.gphone,
+      মাসিক_ফি: s.fee,
+      অবস্থা: s.active ? 'সক্রিয়' : 'নিষ্ক্রিয়'
+    })));
+  }
+  else if (act === 'print-stu') {
+    let rows = '';
+    S.forEach(s => {
+      rows += '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.cls) + '</td><td>' + esc(s.subject) + '</td><td>' + esc(s.batch || '') + '</td><td>' + esc(s.time || '') + '</td><td>' + esc(s.joinDate || '') + '</td><td>' + esc(s.phone || '') + '</td><td>' + esc(s.gphone || '') + '</td><td>' + taka(s.fee) + '</td><td>' + (s.active ? 'সক্রিয়' : 'নিষ্ক্রিয়') + '</td></tr>';
+    });
+    printSection('স্টুডেন্ট তালিকা', '<table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>সময়</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবক ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + rows + '</table>');
+  }
+  else if (act === 'exp-csv-pay') {
+    downloadCSV('পেমেন্ট_রিপোর্ট_' + payMonth + '_' + today(), P.map(p => ({
+      তারিখ: p.paidAt,
+      স্টুডেন্ট: sname(p.studentId),
+      মাস: p.month,
+      পদ্ধতি: p.method || 'ক্যাশ',
+      টাকা: p.amount
+    })));
+  }
+  else if (act === 'exp-csv-exp') {
+    downloadCSV('খরচ_রিপোর্ট_' + payMonth + '_' + today(), X.map(x => ({
+      তারিখ: x.date,
+      মাস: x.month,
+      বিবরণ: x.title,
+      টাকা: x.amount
+    })));
+  }
+  else if (act === 'print-pay') {
+    let rows = '';
+    P.filter(p => p.month === payMonth).sort((a, b) => b.paidAt.localeCompare(a.paidAt)).forEach(p => {
+      rows += '<tr><td>' + esc(bn(p.paidAt)) + '</td><td>' + esc(sname(p.studentId)) + '</td><td>' + esc(bn(p.month)) + '</td><td>' + esc(p.method || 'ক্যাশ') + '</td><td>' + taka(p.amount) + '</td></tr>';
+    });
+    let erows = '';
+    X.filter(x => x.month === payMonth).sort((a, b) => b.date.localeCompare(a.date)).forEach(x => {
+      erows += '<tr><td>' + esc(bn(x.date)) + '</td><td>' + esc(bn(x.month)) + '</td><td>' + esc(x.title) + '</td><td>' + taka(x.amount) + '</td></tr>';
+    });
+    printSection('পেমেন্ট ও খরচ রিপোর্ট (' + bn(payMonth) + ')', '<h2>পেমেন্ট তালিকা</h2><table><tr><th>তারিখ</th><th>স্টুডেন্ট</th><th>মাস</th><th>পদ্ধতি</th><th>টাকা</th></tr>' + rows + (rows ? '' : '<tr><td colspan="5">কোনো পেমেন্ট নেই</td></tr>') + '</table><h2>খরচ তালিকা</h2><table><tr><th>তারিখ</th><th>মাস</th><th>বিবরণ</th><th>টাকা</th></tr>' + erows + (erows ? '' : '<tr><td colspan="4">কোনো খরচ নেই</td></tr>') + '</table>');
   }
   else if (act === 'delstu') {
     if (!confirm('এই স্টুডেন্টের সব হাজিরা ও বেতনের রেকর্ডসহ মুছে যাবে। নিশ্চিত?')) return;
