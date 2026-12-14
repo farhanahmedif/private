@@ -118,6 +118,66 @@ header h1 {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.hdr-lock {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--on);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+body.is-locked nav { display: none !important; }
+body.is-locked { padding-bottom: 24px; }
+.pin-wrap {
+  max-width: 340px;
+  margin: 28px auto;
+  text-align: center;
+}
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 18px 0;
+}
+.pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--ac);
+  transition: background 0.15s ease;
+}
+.pin-dot.on { background: var(--ac); }
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+.pin-key {
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  height: 54px;
+  border-radius: var(--radius);
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  color: var(--tx);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pin-key:active { background: var(--ac-subtle); transform: scale(0.97); }
 main {
   max-width: 720px;
   margin: 0 auto;
@@ -252,26 +312,6 @@ section.blk {
   flex-wrap: wrap;
 }
 
-.stu-card {
-  padding: 14px 0;
-  border-top: 1px solid var(--bd);
-}
-.stu-card:first-child { border-top: 0; padding-top: 4px; }
-.stu-card:last-child { padding-bottom: 4px; }
-.stu-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--ac-subtle);
-  color: var(--ac);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 700;
-  flex-shrink: 0;
-  border: 1px solid var(--bd);
-}
 .filter-tabs {
   display: flex;
   gap: 8px;
@@ -299,29 +339,6 @@ section.blk {
   background: var(--ac);
   color: var(--on);
   border-color: var(--ac);
-}
-.stu-meta {
-  color: var(--mu);
-  font-size: 13px;
-  margin-top: 4px;
-  display: flex;
-  gap: 6px 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.stu-contacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.stu-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-top: 10px;
 }
 
 .pay-bar {
@@ -356,8 +373,9 @@ section.blk {
     flex: 1;
     min-width: 0;
   }
-  .stu-actions .btn {
+  .stu-card-footer .stu-btn {
     flex: 1 1 auto;
+    justify-content: center;
   }
 }
 
@@ -628,20 +646,70 @@ nav button:active { transform: scale(0.95); }
 }
 
 .alert-banner {
+  background: var(--sf);
+  color: var(--tx);
+  border: 1px solid var(--bd);
+  border-left: 4px solid var(--hl);
+  border-radius: var(--radius-lg);
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--card-shadow);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+.alert-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius);
   background: var(--warn-bg);
   color: var(--warn);
-  border: 1px solid var(--hl);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  margin-bottom: 14px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 13.5px;
-  font-weight: 500;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
 }
+.alert-body {
+  min-width: 0;
+}
+.alert-body b {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--tx);
+  line-height: 1.3;
+}
+.alert-body small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--mu);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.alert-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (min-width: 540px) {
+  .alert-banner { padding: 14px 16px; margin-bottom: 14px; }
+}
+@media (max-width: 480px) {
+  .alert-banner {
+    grid-template-columns: auto 1fr;
+    gap: 10px 12px;
+  }
+  .alert-acts {
+    grid-column: 1 / -1;
+  }
+  .alert-acts .btn.primary {
+    flex: 1;
+  }
+}
+
+#print-area { display: none; }
 
 @media print {
   body {
@@ -656,6 +724,18 @@ nav button:active { transform: scale(0.95); }
     max-width: 100% !important;
     padding: 0 !important;
   }
+  body.printing-section #view {
+    display: none !important;
+  }
+  body.printing-section #print-area {
+    display: block !important;
+    padding: 12px;
+  }
+  #print-area table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  #print-area th, #print-area td { border: 1px solid #999; padding: 6px 8px; text-align: left; font-size: 13px; }
+  #print-area th { background: #eee; }
+  #print-area h1 { font-size: 18px; margin: 0 0 6px; }
+  #print-area h2 { font-size: 15px; margin: 14px 0 6px; }
   body.has-receipt #view > :not(.receipt-overlay) {
     display: none !important;
   }
@@ -754,7 +834,7 @@ nav button:active { transform: scale(0.95); }
 .stu-card-footer { padding: 10px 16px 14px; border-top: 1px solid var(--bd); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .stu-quick { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--bd); display: flex; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--mu); }
 .stu-quick span { display: flex; align-items: center; gap: 4px; }
-.stu-btn { font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid transparent; cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 5px; }
+.stu-btn { font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid transparent; cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
 .stu-btn.ghost { background: transparent; color: var(--ac); border-color: var(--bd); }
 .stu-btn.ghost:hover { background: var(--ac-subtle); border-color: var(--ac); }
 .stu-btn.primary { background: var(--ac); color: #fff; border-color: var(--ac); }
@@ -766,9 +846,15 @@ nav button:active { transform: scale(0.95); }
 .empty-state { text-align: center; padding: 44px 20px; color: var(--mu); border: 1px dashed var(--bd); border-radius: var(--radius-lg); background: var(--bg); }
 .empty-state b { font-size: 16px; color: var(--tx); display: block; margin-bottom: 6px; }
 
-/* Form section polish */
-.stu-form-section { background: var(--bg); border: 1px solid var(--bd); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
-.stu-form-section h3 { font-size: 13px; font-weight: 700; color: var(--ac); margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.4px; }
+.chart-bars { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.chart-row { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.chart-track { display: flex; flex-direction: column; gap: 3px; }
+.chart-bar { height: 8px; border-radius: var(--radius-pill); min-width: 2px; transition: width 0.3s ease; }
+.chart-bar.inc { background: var(--ok); }
+.chart-bar.exp { background: var(--no); }
+.month-nav { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.month-nav input[type=month] { margin-top: 0; }
+.month-nav button { height: 42px; }
 </style>
 </head>
 <body>
@@ -778,10 +864,14 @@ nav button:active { transform: scale(0.95); }
       <img src="icon.svg" alt="logo" class="hdr-logo">
       <h1>টিউশন ম্যানেজার</h1>
     </div>
-    <div class="hdr-date" id="hdr-date"></div>
+    <div class="hdr-right">
+      <button id="hdr-lock" class="hdr-lock" data-act="lock-now" hidden title="অ্যাপ লক করুন" aria-label="অ্যাপ লক করুন">🔒</button>
+      <div class="hdr-date" id="hdr-date"></div>
+    </div>
   </div>
 </header>
 <main id="view"></main>
+<div id="print-area"></div>
 <nav>
   <button data-tab="dash">
     <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>

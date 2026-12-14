@@ -37,6 +37,27 @@ let attDate = today(), attBatch = 'all', attRoutineOnly = false, attSummaryOpen 
 let payMonth = thisMonth(), repMonth = thisMonth();
 let stuSearch = '', stuFilter = 'all', stuFormOpen = false, examFormOpen = false, expFormOpen = false, noteFormOpen = false;
 let payShowInactive = false, repOpen = false, dataOpen = false;
+let pinInput = '', pinErr = false, pinOffOpen = false, bakAlertDismissed = false;
+
+function hashPin(pin) {
+  let h = 2166136261;
+  const s = 'tuition:' + String(pin);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 'p1:' + (h >>> 0).toString(36);
+}
+function getStoredPin() {
+  try { return localStorage.getItem('tuitionPin') || ''; } catch (e) { return ''; }
+}
+function setStoredPin(hash) {
+  try {
+    if (hash) localStorage.setItem('tuitionPin', hash);
+    else localStorage.removeItem('tuitionPin');
+  } catch (e) { /* storage blocked */ }
+}
+let appLocked = Boolean(getStoredPin());
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2400); };
 const safe = fn => async (...a) => { try { await fn(...a); } catch (err) { console.error(err); toast('সমস্যা হয়েছে: ' + ((err && err.message) || err)); } };
@@ -109,6 +130,7 @@ function importAll(d) {
     targetClasses: Number.isInteger(x.targetClasses) && x.targetClasses > 0 ? x.targetClasses : 0,
     note: String(x.note || ''),
     noteDate: String(x.noteDate || ''),
+    notes: Array.isArray(x.notes) ? x.notes.filter(n => n && typeof n.text === 'string').map(n => ({ text: n.text, date: String(n.date || '') })) : (x.note ? [{ text: String(x.note), date: String(x.noteDate || '') }] : []),
     phone: String(x.phone || ''),
     gphone: String(x.gphone || ''),
     fee: x.fee,
@@ -166,7 +188,7 @@ function downloadCSV(filename, rows) {
   const cols = Object.keys(rows[0]);
   const escCsv = v => {
     const s = String(v == null ? '' : v);
-    if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
     return s;
   };
   const lines = [cols.join(',')];
@@ -184,13 +206,31 @@ function downloadCSV(filename, rows) {
 }
 
 function printSection(title, html) {
-  const win = window.open('', '', 'width=800,height=800');
-  win.document.write('<html><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
-    '<style>body{font:14px/1.6 system-ui,sans-serif;padding:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px 8px;text-align:left;font-size:13px}th{background:#eee}h1{font-size:18px;margin-bottom:8px}small{color:#666}.nobreak{page-break-inside:avoid}</style></head><body>' +
-    '<h1>' + esc(title) + '</h1><small>তারিখ: ' + bn(today()) + '</small>' + html + '</body></html>');
-  win.document.close();
-  win.focus();
-  setTimeout(() => { win.print(); }, 500);
+  const isStandalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  const win = !isStandalone ? window.open('', '', 'width=800,height=800') : null;
+  if (win && win.document) {
+    win.document.write('<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
+      '<style>body{font:14px/1.6 system-ui,sans-serif;padding:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:5px 7px;text-align:left;font-size:12px}th{background:#eee}h1{font-size:18px;margin-bottom:6px}h2{font-size:15px;margin:14px 0 6px}small{color:#666}</style></head><body>' +
+      '<h1>' + esc(title) + '</h1><small>তারিখ: ' + bn(today()) + '</small>' + html + '</body></html>');
+    win.document.close();
+    win.focus();
+    setTimeout(() => { win.print(); }, 350);
+    return;
+  }
+  const pa = $('#print-area');
+  if (!pa) return window.print();
+  pa.innerHTML = '<h1>' + esc(title) + '</h1><small>তারিখ: ' + bn(today()) + '</small>' + html;
+  document.body.classList.add('printing-section');
+  const cleanup = () => {
+    document.body.classList.remove('printing-section');
+    pa.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 1000);
+  }, 100);
 }
 
 function localDateStr(ts) {
@@ -312,23 +352,26 @@ function vDash() {
   const targetReady = act.map(s => ({ s, cyc: classCycleProgress(s) })).filter(x => x.cyc && x.cyc.ready);
 
   let backupAlert = '';
-  if (S.length > 0 || P.length > 0) {
+  if (!bakAlertDismissed && (S.length > 0 || P.length > 0)) {
     let lastBak = '';
     try { lastBak = localStorage.getItem('lastBackup') || ''; } catch (e) { /* ignore */ }
     const bakDays = lastBak ? daysBetween(lastBak, d) : null;
     if (!lastBak || bakDays === null || bakDays >= 7) {
       const msg = !lastBak
-        ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি। ডেটা সুরক্ষিত রাখতে ব্যাকআপ সেভ করুন।'
-        : 'শেষ ব্যাকআপ নেওয়া হয়েছে ' + bn(bakDays) + ' দিন আগে। নতুন ব্যাকআপ সেভ করে রাখুন।';
+        ? 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি। ডেটা সুরক্ষিত রাখতে সেভ করুন।'
+        : 'শেষ ব্যাকআপ ' + bn(bakDays) + ' দিন আগে নেওয়া হয়েছিল।';
       backupAlert = '<div class="alert-banner">' +
-        '<span>⚠️ ' + msg + '</span>' +
-        '<button class="btn sm primary" data-act="exp">ব্যাকআপ নিন</button>' +
+        '<div class="alert-ico">💾</div>' +
+        '<div class="alert-body"><b>ব্যাকআপ রিমাইন্ডার</b><small>' + msg + '</small></div>' +
+        '<div class="alert-acts">' +
+          '<button class="btn sm primary" data-act="exp">ব্যাকআপ নিন</button>' +
+          '<button class="btn sm ghost" data-act="dismiss-bak" aria-label="পরে" title="আপাতত লুকান">✕</button>' +
+        '</div>' +
       '</div>';
     }
   }
 
-  return backupAlert +
-    '<div class="hero-card">' +
+  return '<div class="hero-card">' +
       '<div class="hero-main">' +
         '<small>এ মাসে মোট বকেয়া</small>' +
         '<b class="' + (dueT > 0 ? 'no' : 'ok') + '">' + taka(dueT) + '</b>' +
@@ -342,6 +385,7 @@ function vDash() {
       '<div class="stat"><small>এ মাসে প্রাপ্য</small><b>' + taka(exp) + '</b></div>' +
       '<div class="stat"><small>এ মাসে আদায়</small><b class="ok">' + taka(coll) + '</b></div>' +
     '</div>' +
+    backupAlert +
     '<section class="blk">' +
       '<h2>আজকের হাজিরা (' + bn(act.length) + ' জন)</h2>' +
       '<div class="acts" style="gap:6px">' +
@@ -386,7 +430,11 @@ function vDash() {
           '<button class="btn sm primary" data-act="goto-pay" data-month="' + esc(x.month) + '">জমা নিন</button></span></div>';
       }).join('') +
     '</section>' : '') +
-    '<section class="blk"><h2>এ মাসের বকেয়ার তালিকা (' + bn(dues.length) + ')</h2>' + (dues.length ? dues.map(x => {
+    '<section class="blk">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">' +
+        '<h2 style="margin:0">এ মাসের বকেয়ার তালিকা (' + bn(dues.length) + ')</h2>' +
+        (dues.length ? '<button class="btn sm ghost" data-act="copy-dues">লিস্ট কপি</button>' : '') +
+      '</div>' + (dues.length ? dues.map(x => {
       const phone = x.s.gphone || x.s.phone;
       const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম। ' + x.s.name + '-এর ' + bn(m) + ' মাসের টিউশন ফি ' + taka(x.due) + ' বাকি রয়েছে। অনুগ্রহ করে সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।') : null;
       return '<div class="line"><span><b style="cursor:pointer" data-act="ledger" data-id="' + esc(x.s.id) + '">' + esc(x.s.name) + '</b><small>' + esc(x.s.cls || 'ক্লাস উল্লেখ নেই') + '</small></span>' +
@@ -397,8 +445,8 @@ function vDash() {
 }
 
 function avatarGrad(name) {
-  const c = String(name || "?").trim().toUpperCase().charCodeAt(0) || 63;
-  return "grad-" + (((c - 65) % 8) + 1);
+  const c = String(name || '?').trim().codePointAt(0) || 63;
+  return 'grad-' + ((Math.abs(c) % 8) + 1);
 }
 
 function stuListHtml() {
@@ -428,17 +476,18 @@ function stuListHtml() {
   const curM = thisMonth();
   return '<div class="stu-grid">' + list.map(s => {
     const grad = avatarGrad(s.name);
-    const initial = (s.name || "?").trim().charAt(0).toUpperCase();
-    const sched = [daysLabel(s.days), s.time].filter(Boolean).join(" • ");
+    const initial = (s.name || '?').trim().charAt(0).toUpperCase();
+    const sched = [daysLabel(s.days), s.time].filter(Boolean).join(' • ');
     const cyc = s.active ? classCycleProgress(s) : null;
+    const days = daysStudying(s.joinDate, s.createdAt);
     const due = s.fee - paidOf(s.id, curM);
-    const pending = due > 0 ? '<span class="stu-quick"><span style="color:var(--no)">●</span> বাকি ' + taka(due) + '</span>' : "";
-    const pCnt = A.filter(a => a.studentId === s.id && a.status === "p").length;
-    const aCnt = A.filter(a => a.studentId === s.id && a.status === "a").length;
+    const pending = due > 0 ? '<span><span style="color:var(--no)">●</span> বাকি ' + taka(due) + '</span>' : '';
+    const pCnt = A.filter(a => a.studentId === s.id && a.status === 'p').length;
+    const aCnt = A.filter(a => a.studentId === s.id && a.status === 'a').length;
     const tot = pCnt + aCnt;
-    const attRate = tot ? Math.round((pCnt / tot) * 100) + "%" : "—";
+    const attRate = tot ? bn(Math.round((pCnt / tot) * 100)) + '%' : '—';
     const phone = s.gphone || s.phone;
-    const wa = phone ? waLink(phone, "আসসালামু আলাইকুম, " + s.name + "-এর বিষয়ে যোগাযোগ করছি।") : null;
+    const wa = phone ? waLink(phone, 'আসসালামু আলাইকুম, ' + s.name + '-এর বিষয়ে যোগাযোগ করছি।') : null;
 
     return '<div class="stu-card">' +
       '<div class="stu-card-header">' +
@@ -446,36 +495,38 @@ function stuListHtml() {
         '<div style="flex:1;min-width:0">' +
           '<div class="stu-name-row">' +
             '<h3 class="stu-name" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</h3>' +
-            '<span class="stu-status ' + (s.active ? "active" : "inactive") + '">' + (s.active ? "নিয়মিত" : "পড়া বন্ধ") + '</span>' +
+            '<span class="stu-status ' + (s.active ? 'active' : 'inactive') + '">' + (s.active ? 'নিয়মিত' : 'পড়া বন্ধ') + '</span>' +
           '</div>' +
           '<div class="stu-meta-row">' +
-            (s.cls ? '<span>' + esc(s.cls) + '</span>' : "") +
-            (s.subject ? '<span class="dot">•</span><span>' + esc(s.subject) + '</span>' : "") +
-            (s.batch ? '<span class="dot">•</span><span>ব্যাচ: ' + esc(s.batch) + '</span>' : "") +
+            (s.cls ? '<span>' + esc(s.cls) + '</span>' : '') +
+            (s.subject ? '<span class="dot">•</span><span>' + esc(s.subject) + '</span>' : '') +
+            (s.batch ? '<span class="dot">•</span><span>ব্যাচ: ' + esc(s.batch) + '</span>' : '') +
           '</div>' +
-          (sched ? '<div class="stu-schedule">📅 ' + esc(sched) + '</div>' : "") +
-          '<div class="stu-fee">ফি: ' + taka(s.fee) + (s.fee <= 0 ? " (বিনামূল্যে)" : "") + '</div>' +
+          (sched ? '<div class="stu-schedule">📅 ' + esc(sched) + '</div>' : '') +
+          '<div class="stu-fee">ফি: ' + taka(s.fee) + (s.fee <= 0 ? ' (বিনামূল্যে)' : '') + '</div>' +
         '</div>' +
       '</div>' +
       '<div class="stu-card-body">' +
-        (s.phone ? '<div class="stu-meta-row" style="font-size:12px"><span>📞 ' + esc(s.phone) + '</span></div>' : "") +
-        (s.gphone ? '<div class="stu-meta-row" style="font-size:12px"><span>👨‍👩‍👧 অভিভাবক: ' + esc(s.gphone) + '</span></div>' : "") +
+        ((s.phone || s.gphone) ? '<div class="acts" style="gap:6px">' +
+          (s.phone ? '<a class="tel-link" href="tel:' + esc(s.phone) + '">📞 ছাত্র: ' + esc(s.phone) + '</a>' : '') +
+          (s.gphone ? '<a class="tel-link" href="tel:' + esc(s.gphone) + '">📞 অভিভাবক: ' + esc(s.gphone) + '</a>' : '') +
+        '</div>' : '') +
         '<div class="stu-quick">' +
           '<span>হাজিরা: <b>' + attRate + '</b></span>' +
-          (cyc ? '<span>ক্লাস: ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : "") +
+          (days > 0 ? '<span>' + (s.active ? 'পড়ছে ' : 'পড়েছিল ') + bn(days) + ' দিন</span>' : '') +
+          (cyc ? '<span>ক্লাস: ' + bn(cyc.done) + '/' + bn(cyc.target) + '</span>' : '') +
           pending +
         '</div>' +
       '</div>' +
       '<div class="stu-card-footer">' +
-        (wa ? '<a class="stu-btn wa" target="_blank" href="' + wa + '">WhatsApp</a>' : "") +
+        (wa ? '<a class="stu-btn wa" target="_blank" href="' + wa + '">WhatsApp</a>' : '') +
         '<button class="stu-btn ghost" data-act="ledger" data-id="' + esc(s.id) + '">খাতা</button>' +
-        '<button class="stu-btn ghost" data-act="edit" data-id="' + esc(s.id) + '">সंपাদনা</button>' +
+        '<button class="stu-btn ghost" data-act="edit" data-id="' + esc(s.id) + '">সম্পাদনা</button>' +
         '<button class="stu-btn danger" data-act="delstu" data-id="' + esc(s.id) + '">মুছুন</button>' +
       '</div>' +
     '</div>';
-  }).join("") + '</div>';
+  }).join('') + '</div>';
 }
-
 
 function vStu() {
   const isFormVisible = stuFormOpen || editId !== null;
@@ -494,9 +545,11 @@ function vStu() {
       '<button class="btn sm ' + (isFormVisible ? 'ghost' : 'primary') + '" data-act="toggle-stu-form">' +
         (isFormVisible ? '✕ ফর্ম লুকান' : '+ নতুন স্টুডেন্ট যোগ করুন') +
       '</button>' +
+    '</div>' +
+    (S.length ? '<div class="acts" style="margin-top:10px;gap:6px">' +
       '<button class="btn sm ghost" data-act="exp-csv-stu">স্টুডেন্ট CSV</button>' +
       '<button class="btn sm ghost" data-act="print-stu">স্টুডেন্ট প্রিন্ট</button>' +
-    '</div>' +
+    '</div>' : '') +
     '</section>' +
     (isFormVisible ?
       '<section class="blk" style="border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)">' +
@@ -567,7 +620,14 @@ function vAtt() {
     '</section>' +
     (attSummaryOpen && act.length ? (() => {
       const m = attDate.slice(0, 7);
-      return '<section class="blk"><h2>এ মাসের উপস্থিতি (' + bn(m) + ')</h2>' +
+      return '<section class="blk">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">' +
+          '<h2 style="margin:0">এ মাসের উপস্থিতি (' + bn(m) + ')</h2>' +
+          '<span class="acts" style="gap:6px">' +
+            '<button class="btn sm ghost" data-act="exp-csv-att">CSV শীট</button>' +
+            '<button class="btn sm ghost" data-act="print-att">পূর্ণ শীট প্রিন্ট</button>' +
+          '</span>' +
+        '</div>' +
         act.map(s => {
           const pCnt = A.filter(a => a.studentId === s.id && a.date.slice(0, 7) === m && a.status === 'p').length;
           const aCnt = A.filter(a => a.studentId === s.id && a.date.slice(0, 7) === m && a.status === 'a').length;
@@ -610,7 +670,13 @@ function vPay() {
   const netIncome = totalColl - totalSpent;
 
   return '<section class="blk"><h2>বেতন ও খরচ</h2>' +
-    '<label>মাস নির্বাচন করুন<input type="month" id="paym" value="' + esc(payMonth) + '"></label>' +
+    '<label>মাস নির্বাচন করুন' +
+      '<div class="month-nav" style="margin-top:5px">' +
+        '<button class="btn sm ghost" type="button" data-act="pay-prev-m" aria-label="আগের মাস">‹</button>' +
+        '<input type="month" id="paym" value="' + esc(payMonth) + '">' +
+        '<button class="btn sm ghost" type="button" data-act="pay-next-m" aria-label="পরের মাস">›</button>' +
+      '</div>' +
+    '</label>' +
     '<label class="chk" style="margin-top:10px;font-size:13.5px"><input type="checkbox" id="payinact"' + (payShowInactive ? ' checked' : '') + '> সাবেক / নিষ্ক্রিয় সব স্টুডেন্ট দেখান</label>' +
     (targetList.length || list.length || expList.length ? '<div class="acts" style="margin-top:12px;gap:6px">' +
       '<span class="pill neutral">প্রাপ্য ' + taka(totalExp) + '</span>' +
@@ -693,12 +759,12 @@ const markBackup = () => { try { localStorage.setItem('lastBackup', today()); } 
 
 function tablesHtml() {
   const cnt = (id, st) => A.filter(a => a.studentId === id && a.status === st).length;
-  const stu = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.cls) + '</td><td>' + esc(x.subject) + '</td><td>' + esc(x.batch || '') + '</td><td>' + esc(x.joinDate || '') + '</td><td>' + esc(x.phone || '') + '</td><td>' + esc(x.gphone || '') + '</td><td>' + taka(x.fee) + '</td><td>' + (x.active ? 'পড়ছে' : 'পড়ছে না') + '</td></tr>').join('');
+  const stu = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.cls) + '</td><td>' + esc(x.subject) + '</td><td>' + esc(x.batch || '') + '</td><td>' + esc([daysLabel(x.days), x.time].filter(Boolean).join(' • ')) + '</td><td>' + (x.targetClasses ? bn(x.targetClasses) : 'মাসিক') + '</td><td>' + esc(x.joinDate || '') + '</td><td>' + esc(x.phone || '') + '</td><td>' + esc(x.gphone || '') + '</td><td>' + taka(x.fee) + '</td><td>' + (x.active ? 'পড়ছে' : 'পড়ছে না') + '</td></tr>').join('');
   const att = S.map(x => '<tr><td>' + esc(x.name) + '</td><td>' + bn(cnt(x.id, 'p')) + '</td><td>' + bn(cnt(x.id, 'a')) + '</td></tr>').join('');
   const pay = [...P].sort((a, b) => b.paidAt.localeCompare(a.paidAt)).map(x => '<tr><td>' + esc(bn(x.paidAt)) + '</td><td>' + esc(sname(x.studentId)) + '</td><td>' + esc(bn(x.month)) + '</td><td>' + esc(x.method || 'ক্যাশ') + '</td><td>' + taka(x.amount) + '</td></tr>').join('');
   const exm = [...E].sort((a, b) => b.date.localeCompare(a.date)).map(x => '<tr><td>' + esc(bn(x.date)) + '</td><td>' + esc(sname(x.studentId)) + '</td><td>' + esc(x.title) + '</td><td>' + bn(x.marks) + ' / ' + bn(x.total) + '</td></tr>').join('');
   const exp = [...X].sort((a, b) => b.date.localeCompare(a.date)).map(x => '<tr><td>' + esc(bn(x.date)) + '</td><td>' + esc(bn(x.month)) + '</td><td>' + esc(x.title) + '</td><td>' + taka(x.amount) + '</td></tr>').join('');
-  return '<h2>স্টুডেন্ট</h2><table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবকের ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + stu + '</table>' +
+  return '<h2>স্টুডেন্ট</h2><table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>রুটিন ও সময়</th><th>টার্গেট ক্লাস</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবকের ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + stu + '</table>' +
     '<h2>হাজিরা (মোট দিন)</h2><table><tr><th>নাম</th><th>উপস্থিত</th><th>অনুপস্থিত</th></tr>' + att + '</table>' +
     '<h2>বেতন জমা</h2><table><tr><th>তারিখ</th><th>নাম</th><th>মাস</th><th>মেথড</th><th>টাকা</th></tr>' + pay + '</table>' +
     (E.length ? '<h2>পরীক্ষা ও রেজাল্ট</h2><table><tr><th>তারিখ</th><th>নাম</th><th>পরীক্ষা</th><th>নম্বর</th></tr>' + exm + '</table>' : '') +
@@ -731,10 +797,59 @@ function dataSection() {
     (dataOpen ? '<style>.dt table{border-collapse:collapse;width:100%}.dt th,.dt td{border:1px solid var(--bd);padding:8px 10px;text-align:left;font-size:14px}.dt th{background:var(--bg)}.dt h2{font-size:16px;margin:16px 0 8px}</style><div class="dt" style="overflow-x:auto">' + tablesHtml() + '</div>' : '') + '</section>';
 }
 
+function chartSection() {
+  if (!P.length && !X.length) return '';
+  const months = [];
+  let m = thisMonth();
+  for (let i = 0; i < 6; i++) { months.unshift(m); m = prevMonthStr(m); }
+  const rows = months.map(ym => {
+    const inc = P.filter(p => p.month === ym).reduce((a, p) => a + p.amount, 0);
+    const exp = X.filter(x => x.month === ym).reduce((a, x) => a + x.amount, 0);
+    return { ym, inc, exp, net: inc - exp };
+  });
+  const maxVal = Math.max(1, ...rows.map(r => Math.max(r.inc, r.exp)));
+  return '<section class="blk"><h2>৬ মাসের আয় বনাম খরচ</h2>' +
+    '<div class="acts" style="gap:10px;font-size:12px;margin-bottom:6px">' +
+      '<span><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:var(--ok);margin-right:4px"></span>আদায়</span>' +
+      '<span><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:var(--no);margin-right:4px"></span>খরচ</span>' +
+    '</div>' +
+    '<div class="chart-bars">' + rows.map(r =>
+      '<div class="chart-row">' +
+        '<span class="mu">' + esc(bn(r.ym)) + '</span>' +
+        '<div class="chart-track">' +
+          '<div class="chart-bar inc" style="width:' + Math.round((r.inc / maxVal) * 100) + '%"></div>' +
+          (r.exp > 0 ? '<div class="chart-bar exp" style="width:' + Math.round((r.exp / maxVal) * 100) + '%"></div>' : '') +
+        '</div>' +
+        '<b class="' + (r.net >= 0 ? 'ok' : 'no') + '" style="font-size:12px;white-space:nowrap">' + taka(r.net) + '</b>' +
+      '</div>'
+    ).join('') + '</div></section>';
+}
+
+function pinSection() {
+  const hasPin = Boolean(getStoredPin());
+  return '<section class="blk"><h2>অ্যাপ নিরাপত্তা (পিন লক)</h2>' +
+    (hasPin
+      ? '<p class="mu">৪-ডিজিট পিন লক চালু আছে ✅</p>' +
+        '<div class="acts" style="gap:8px">' +
+          '<button class="btn sm primary" data-act="lock-now">🔒 এখনই লক করুন</button>' +
+          '<button class="btn sm danger" data-act="toggle-pin-off">' + (pinOffOpen ? 'বাতিল' : 'পিন বন্ধ করুন') + '</button>' +
+        '</div>' +
+        (pinOffOpen ? '<form id="pof" autocomplete="off" style="margin-top:12px;background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px">' +
+          '<label>বন্ধ করতে বর্তমান ৪-ডিজিট পিন দিন<input name="pin" type="password" inputmode="numeric" pattern="\\d{4}" maxlength="4" required placeholder="****"></label>' +
+          '<button class="btn sm danger" type="submit">পিন বন্ধ করুন</button>' +
+        '</form>' : '')
+      : '<p class="mu">অ্যাপে আপনার হিসাব ও নম্বর সুরক্ষিত রাখতে ৪-ডিজিট পিন লক চালু করতে পারেন।</p>' +
+        '<form id="pf" autocomplete="off">' +
+          '<label>নতুন ৪-ডিজিট পিন<input name="pin" type="password" inputmode="numeric" pattern="\\d{4}" maxlength="4" required placeholder="যেমন: ১২৩৪"></label>' +
+          '<button class="btn sm primary" type="submit">পিন চালু করুন</button>' +
+        '</form>') +
+    '</section>';
+}
+
 function vBak() {
   let last = 'এখনো নেওয়া হয়নি';
   try { const v = localStorage.getItem('lastBackup'); if (v) last = v; } catch (e) { /* storage blocked */ }
-  return dataSection() + '<section class="blk"><h2>ব্যাকআপ নিন</h2><p class="mu">সব ডেটা শুধু এই ডিভাইসের ব্রাউজারে থাকে। বাটন চাপলে ফাইল ডাউনলোড বা শেয়ার হবে, সেখান থেকে Google Drive, WhatsApp বা Files-এ সেভ করে রাখুন।</p>' +
+  return chartSection() + dataSection() + '<section class="blk"><h2>ব্যাকআপ নিন</h2><p class="mu">সব ডেটা শুধু এই ডিভাইসের ব্রাউজারে থাকে। বাটন চাপলে ফাইল ডাউনলোড বা শেয়ার হবে, সেখান থেকে Google Drive, WhatsApp বা Files-এ সেভ করে রাখুন।</p>' +
     '<p>শেষ ব্যাকআপ: ' + esc(bn(last)) + '</p><div class="acts"><button class="btn primary" data-act="exp">ব্যাকআপ সেভ করুন</button></div></section>' +
     '<section class="blk"><h2>ডেটা ফিরিয়ে আনুন</h2><p class="mu">আগে সেভ করা ব্যাকআপ ফাইলটি বেছে নিন।</p>' +
     '<label class="btn ghost" style="margin:0">ফাইল বেছে নিন<input type="file" id="imp" hidden></label></section>' +
@@ -742,7 +857,8 @@ function vBak() {
     '<label>রিপোর্টের মাস<input type="month" id="repm" value="' + esc(repMonth) + '"></label>' +
     '<div class="acts" style="margin-top:12px"><button class="btn ghost" data-act="rep">' + (repOpen ? 'লুকান' : 'রিপোর্ট দেখুন') + '</button>' +
     (repOpen ? '<button class="btn primary" data-act="rshare">শেয়ার করুন</button>' : '') + '</div>' +
-    (repOpen ? '<pre class="rep">' + esc(report(repMonth)) + '</pre>' : '') + '</section>';
+    (repOpen ? '<pre class="rep">' + esc(report(repMonth)) + '</pre>' : '') + '</section>' +
+    pinSection();
 }
 
 function vLedger(id) {
@@ -805,6 +921,9 @@ function vLedger(id) {
       '</form>' : '') +
       '<div style="border:1px solid var(--bd);border-radius:var(--radius);padding:8px 10px;margin-bottom:14px;background:var(--bg);font-size:14px">' +
         (s.note ? '<div style="white-space:pre-wrap">' + esc(s.note) + '</div>' + (s.noteDate ? '<small class="mu" style="display:block;margin-top:4px">আপডেট: ' + esc(bn(s.noteDate)) + '</small>' : '') : empty('কোনো পড়ার নোট বা হোমওয়ার্ক লেখা হয়নি।')) +
+        ((Array.isArray(s.notes) && s.notes.length > 1) ? '<details style="margin-top:8px;border-top:1px solid var(--bd);padding-top:6px"><summary class="mu" style="cursor:pointer;font-size:12.5px">আগের নোটসমূহ (' + bn(s.notes.length - 1) + ')</summary>' +
+          s.notes.slice(1).map(n => '<div style="margin-top:6px;font-size:13px;border-left:2px solid var(--bd);padding-left:8px"><div>' + esc(n.text) + '</div>' + (n.date ? '<small class="mu">' + esc(bn(n.date)) + '</small>' : '') + '</div>').join('') +
+        '</details>' : '') +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px">' +
         '<h2 style="font-size:15px;margin:0">পরীক্ষা ও রেজাল্ট</h2>' +
@@ -880,12 +999,61 @@ function vReceipt(id) {
     '</div></div>';
 }
 
+function vLock() {
+  const dots = [0, 1, 2, 3].map(i => '<span class="pin-dot' + (i < pinInput.length ? ' on' : '') + '"></span>').join('');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
+  return '<section class="blk pin-wrap">' +
+    '<div style="font-size:32px;margin-bottom:6px">🔒</div>' +
+    '<h2 style="margin:0 0 4px">অ্যাপ লক করা আছে</h2>' +
+    '<p class="mu" style="margin:0;font-size:13.5px">প্রবেশ করতে ৪-ডিজিট পিন দিন</p>' +
+    '<div class="pin-dots">' + dots + '</div>' +
+    (pinErr ? '<p class="no" style="margin:0 0 8px;font-size:13.5px;font-weight:600">ভুল পিন! আবার চেষ্টা করুন</p>' : '') +
+    '<div class="pin-pad">' +
+      keys.map(k => k === 'C'
+        ? '<button class="pin-key" type="button" data-act="pin-clear" style="font-size:15px;color:var(--mu)">মুছুন</button>'
+        : k === '⌫'
+          ? '<button class="pin-key" type="button" data-act="pin-back" aria-label="পেছনে">⌫</button>'
+          : '<button class="pin-key" type="button" data-act="pin-digit" data-d="' + k + '">' + bn(k) + '</button>'
+      ).join('') +
+    '</div>' +
+  '</section>';
+}
+
+function submitPinDigit(d) {
+  if (!appLocked || pinInput.length >= 4) return;
+  pinInput += d;
+  pinErr = false;
+  if (pinInput.length === 4) {
+    if (hashPin(pinInput) === getStoredPin()) {
+      appLocked = false;
+      pinInput = '';
+      pinErr = false;
+    } else {
+      pinInput = '';
+      pinErr = true;
+    }
+  }
+  render();
+}
+
 function render() {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (document.body) document.body.classList.toggle('has-receipt', Boolean(receiptId));
+  const hasPin = Boolean(getStoredPin());
+  if (appLocked && !hasPin) appLocked = false;
+  if (document.body) {
+    document.body.classList.toggle('is-locked', appLocked);
+    document.body.classList.toggle('has-receipt', !appLocked && Boolean(receiptId));
+  }
+  const hl = $('#hdr-lock');
+  if (hl) hl.hidden = !hasPin || appLocked;
   const hd = $('#hdr-date');
   if (hd) hd.textContent = bn(today());
 
+  if (appLocked) {
+    $('#view').innerHTML = vLock();
+    return;
+  }
+
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#view').innerHTML = { dash: vDash, stu: vStu, att: vAtt, pay: vPay, bak: vBak }[tab]() +
     (ledgerId ? vLedger(ledgerId) : '') +
     (receiptId ? vReceipt(receiptId) : '');
@@ -893,6 +1061,11 @@ function render() {
 
 /* ---------- events ---------- */
 document.addEventListener('keydown', e => {
+  if (appLocked) {
+    if (/^[0-9]$/.test(e.key)) { e.preventDefault(); submitPinDigit(e.key); }
+    else if (e.key === 'Backspace' && pinInput.length > 0) { e.preventDefault(); pinInput = pinInput.slice(0, -1); render(); }
+    return;
+  }
   if (e.key !== 'Escape') return;
   if (receiptId) { receiptId = null; render(); }
   else if (ledgerId) { ledgerId = null; examFormOpen = false; noteFormOpen = false; render(); }
@@ -919,6 +1092,54 @@ document.addEventListener('click', safe(async e => {
   if (!t) return;
   const act = t.dataset.act, id = t.dataset.id;
     if (t.classList.contains('modal-overlay') && e.target !== t) return;
+  if (act === 'pin-digit') {
+    submitPinDigit(t.dataset.d);
+    return;
+  }
+  else if (act === 'pin-back') {
+    pinInput = pinInput.slice(0, -1);
+    pinErr = false;
+    render();
+    return;
+  }
+  else if (act === 'pin-clear') {
+    pinInput = '';
+    pinErr = false;
+    render();
+    return;
+  }
+  else if (act === 'lock-now') {
+    if (!getStoredPin()) return;
+    appLocked = true;
+    pinInput = '';
+    pinErr = false;
+    ledgerId = null; receiptId = null;
+    render();
+    return;
+  }
+  else if (act === 'toggle-pin-off') {
+    pinOffOpen = !pinOffOpen;
+    render();
+    return;
+  }
+  else if (act === 'dismiss-bak') {
+    bakAlertDismissed = true;
+    render();
+    return;
+  }
+  else if (act === 'copy-dues') {
+    const m = thisMonth();
+    const act = S.filter(s => s.active && (isEnrolledInMonth(s, m) || paidOf(s.id, m) > 0));
+    const dues = act.map(s => ({ s, due: s.fee - paidOf(s.id, m) })).filter(x => x.due > 0);
+    if (!dues.length) return toast('কোনো বাকি নেই');
+    const total = dues.reduce((a, x) => a + x.due, 0);
+    const txt = 'বকেয়ার তালিকা (' + bn(m) + '):\n' +
+      dues.map((x, i) => bn(i + 1) + '. ' + x.s.name + (x.s.cls ? ' (' + x.s.cls + ')' : '') + ' — ' + taka(x.due)).join('\n') +
+      '\n\nমোট বাকি: ' + taka(total);
+    await navigator.clipboard.writeText(txt);
+    toast('বকেয়ার তালিকা কপি হয়েছে');
+    return;
+  }
   if (act === 'toggle-stu-form') {
     stuFormOpen = !stuFormOpen;
     if (!stuFormOpen) editId = null;
@@ -990,6 +1211,53 @@ document.addEventListener('click', safe(async e => {
     await navigator.clipboard.writeText(t.dataset.text || '');
     toast('রসিদ কপি হয়েছে');
   }
+  else if (act === 'pay-prev-m') {
+    payMonth = prevMonthStr(payMonth);
+    render();
+  }
+  else if (act === 'pay-next-m') {
+    payMonth = nextMonthStr(payMonth);
+    render();
+  }
+  else if (act === 'exp-csv-att') {
+    const m = attDate.slice(0, 7);
+    const [yy, mm] = m.split('-').map(Number);
+    const daysInM = new Date(yy, mm, 0).getDate();
+    const list = attFilteredStudents();
+    downloadCSV('হাজিরা_শীট_' + m, list.map(s => {
+      const row = { নাম: s.name, ব্যাচ: s.batch || '' };
+      let pCnt = 0, aCnt = 0;
+      for (let d = 1; d <= daysInM; d++) {
+        const keyDate = m + '-' + pad(d);
+        const st = (attOf(s.id, keyDate) || {}).status;
+        if (st === 'p') pCnt++; else if (st === 'a') aCnt++;
+        row[bn(d)] = st === 'p' ? 'উপস্থিত' : st === 'a' ? 'অনুপস্থিত' : '-';
+      }
+      row['মোট_উপস্থিত'] = pCnt;
+      row['মোট_অনুপস্থিত'] = aCnt;
+      return row;
+    }));
+  }
+  else if (act === 'print-att') {
+    const m = attDate.slice(0, 7);
+    const [yy, mm] = m.split('-').map(Number);
+    const daysInM = new Date(yy, mm, 0).getDate();
+    const list = attFilteredStudents();
+    if (!list.length) return toast('প্রিন্ট করার মতো কোনো স্টুডেন্ট নেই');
+    let th = '<tr><th>নাম</th>';
+    for (let d = 1; d <= daysInM; d++) th += '<th>' + bn(d) + '</th>';
+    th += '<th>উপ.</th><th>অনু.</th></tr>';
+    const trs = list.map(s => {
+      let row = '<tr><td>' + esc(s.name) + '</td>', pCnt = 0, aCnt = 0;
+      for (let d = 1; d <= daysInM; d++) {
+        const st = (attOf(s.id, m + '-' + pad(d)) || {}).status;
+        if (st === 'p') pCnt++; else if (st === 'a') aCnt++;
+        row += '<td>' + (st === 'p' ? '✓' : st === 'a' ? '✕' : '·') + '</td>';
+      }
+      return row + '<td>' + bn(pCnt) + '</td><td>' + bn(aCnt) + '</td></tr>';
+    }).join('');
+    printSection('মাসিক হাজিরা শীট (' + bn(m) + ')', '<table>' + th + trs + '</table>');
+  }
   else if (act === 'exp-csv-stu') {
     downloadCSV('স্টুডেন্ট_তালিকা_' + today(), S.map(s => ({
       নাম: s.name,
@@ -997,6 +1265,8 @@ document.addEventListener('click', safe(async e => {
       বিষয়: s.subject,
       ব্যাচ: s.batch,
       সময়: s.time,
+      রুটিন: daysLabel(s.days),
+      টার্গেট_ক্লাস: s.targetClasses || '',
       শুরুর_তারিখ: s.joinDate,
       ফোন: s.phone,
       অভিভাবকের_ফোন: s.gphone,
@@ -1005,14 +1275,16 @@ document.addEventListener('click', safe(async e => {
     })));
   }
   else if (act === 'print-stu') {
+    if (!S.length) return toast('প্রিন্ট করার মতো কোনো স্টুডেন্ট নেই');
     let rows = '';
     S.forEach(s => {
-      rows += '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.cls) + '</td><td>' + esc(s.subject) + '</td><td>' + esc(s.batch || '') + '</td><td>' + esc(s.time || '') + '</td><td>' + esc(s.joinDate || '') + '</td><td>' + esc(s.phone || '') + '</td><td>' + esc(s.gphone || '') + '</td><td>' + taka(s.fee) + '</td><td>' + (s.active ? 'সক্রিয়' : 'নিষ্ক্রিয়') + '</td></tr>';
+      rows += '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.cls) + '</td><td>' + esc(s.subject) + '</td><td>' + esc(s.batch || '') + '</td><td>' + esc([daysLabel(s.days), s.time].filter(Boolean).join(' • ')) + '</td><td>' + esc(s.joinDate || '') + '</td><td>' + esc(s.phone || '') + '</td><td>' + esc(s.gphone || '') + '</td><td>' + taka(s.fee) + '</td><td>' + (s.active ? 'সক্রিয়' : 'নিষ্ক্রিয়') + '</td></tr>';
     });
-    printSection('স্টুডেন্ট তালিকা', '<table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>সময়</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবক ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + rows + '</table>');
+    printSection('স্টুডেন্ট তালিকা', '<table><tr><th>নাম</th><th>ক্লাস</th><th>বিষয়</th><th>ব্যাচ</th><th>রুটিন ও সময়</th><th>শুরুর তারিখ</th><th>ফোন</th><th>অভিভাবক ফোন</th><th>ফি</th><th>অবস্থা</th></tr>' + rows + '</table>');
   }
   else if (act === 'exp-csv-pay') {
-    downloadCSV('পেমেন্ট_রিপোর্ট_' + payMonth + '_' + today(), P.map(p => ({
+    const mPay = P.filter(p => p.month === payMonth).sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+    downloadCSV('পেমেন্ট_রিপোর্ট_' + payMonth, mPay.map(p => ({
       তারিখ: p.paidAt,
       স্টুডেন্ট: sname(p.studentId),
       মাস: p.month,
@@ -1021,7 +1293,8 @@ document.addEventListener('click', safe(async e => {
     })));
   }
   else if (act === 'exp-csv-exp') {
-    downloadCSV('খরচ_রিপোর্ট_' + payMonth + '_' + today(), X.map(x => ({
+    const mExp = X.filter(x => x.month === payMonth).sort((a, b) => b.date.localeCompare(a.date));
+    downloadCSV('খরচ_রিপোর্ট_' + payMonth, mExp.map(x => ({
       তারিখ: x.date,
       মাস: x.month,
       বিবরণ: x.title,
@@ -1132,6 +1405,27 @@ document.addEventListener('click', safe(async e => {
 }));
 
 document.addEventListener('submit', safe(async e => {
+  if (e.target.id === 'pf') {
+    e.preventDefault();
+    const pin = String(new FormData(e.target).get('pin') || '').trim();
+    if (!/^\d{4}$/.test(pin)) return toast('৪ সংখ্যার সঠিক পিন দিন');
+    setStoredPin(hashPin(pin));
+    pinOffOpen = false;
+    render();
+    toast('পিন লক চালু হয়েছে');
+    return;
+  }
+  if (e.target.id === 'pof') {
+    e.preventDefault();
+    const pin = String(new FormData(e.target).get('pin') || '').trim();
+    if (hashPin(pin) !== getStoredPin()) return toast('বর্তমান পিন মেলেনি');
+    setStoredPin('');
+    pinOffOpen = false;
+    appLocked = false;
+    render();
+    toast('পিন লক বন্ধ হয়েছে');
+    return;
+  }
   if (e.target.id === 'nf') {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -1139,7 +1433,9 @@ document.addEventListener('submit', safe(async e => {
     const stu = S.find(s => s.id === studentId);
     if (!stu) return toast('স্টুডেন্টের তথ্য পাওয়া যায়নি');
     const note = String(f.get('note') || '').trim();
-    await put('students', { ...stu, note, noteDate: note ? today() : '' });
+    const prevNotes = Array.isArray(stu.notes) ? stu.notes : (stu.note ? [{ text: stu.note, date: stu.noteDate || '' }] : []);
+    const notes = note ? [{ text: note, date: today() }, ...prevNotes.filter(n => !(n.text === note && n.date === today()))].slice(0, 20) : prevNotes;
+    await put('students', { ...stu, note, noteDate: note ? today() : '', notes });
     noteFormOpen = false;
     await load();
     toast('নোট সেভ হয়েছে');
@@ -1202,6 +1498,7 @@ document.addEventListener('submit', safe(async e => {
     targetClasses,
     note: old ? (old.note || '') : '',
     noteDate: old ? (old.noteDate || '') : '',
+    notes: old ? (Array.isArray(old.notes) ? old.notes : (old.note ? [{ text: old.note, date: old.noteDate || '' }] : [])) : [],
     phone: String(f.get('phone')).trim(),
     gphone: String(f.get('gphone')).trim(),
     fee,
