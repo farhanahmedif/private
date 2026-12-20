@@ -55,10 +55,19 @@
     --modal-shadow: 0 20px 35px rgba(0, 0, 0, 0.6);
   }
 }
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 [hidden] { display: none !important; }
 html, body {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
 }
 body {

@@ -6,6 +6,7 @@ const pad = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const thisMonth = () => today().slice(0, 7);
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+const enDigits = s => String(s == null ? '' : s).replace(/[০-৯]/g, d => '0123456789'['০১২৩৪৫৬৭৮৯'.indexOf(d)]);
 const taka = n => '৳' + bn(Number(n).toLocaleString('en-US'));
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -38,6 +39,18 @@ let payMonth = thisMonth(), repMonth = thisMonth();
 let stuSearch = '', stuFilter = 'all', stuFormOpen = false, examFormOpen = false, expFormOpen = false, noteFormOpen = false;
 let payShowInactive = false, repOpen = false, dataOpen = false;
 let pinInput = '', pinErr = false, pinOffOpen = false, bakAlertDismissed = false;
+let batchExamOpen = false, batchExamBatch = 'all';
+
+function getTutorName() {
+  try { return (localStorage.getItem('tutorName') || '').trim(); } catch (e) { return ''; }
+}
+function setTutorName(name) {
+  try {
+    const v = String(name || '').trim();
+    if (v) localStorage.setItem('tutorName', v);
+    else localStorage.removeItem('tutorName');
+  } catch (e) { /* storage blocked */ }
+}
 
 function hashPin(pin) {
   let h = 2166136261;
@@ -402,7 +415,8 @@ function vDash() {
         return '<div class="line"><span><b style="cursor:pointer" data-act="ledger" data-id="' + esc(s.id) + '">' + esc(s.name) + '</b>' +
           '<small>' + esc([s.batch, s.time, s.cls].filter(Boolean).join(' • ') || 'সময় উল্লেখ নেই') + '</small></span>' +
           '<span class="acts">' + badge +
-          (!st ? '<button class="btn sm okb" data-act="att-today-p" data-id="' + esc(s.id) + '">উপস্থিত</button>' : '') +
+          (!st ? '<button class="btn sm okb" data-act="att-today-p" data-id="' + esc(s.id) + '">উপস্থিত</button>' +
+            '<button class="btn sm nob" data-act="att-today-a" data-id="' + esc(s.id) + '">অনুপস্থিত</button>' : '') +
           '</span></div>';
       }).join('') : empty('আজ রুটিন অনুযায়ী কোনো ক্লাস নেই।')) +
     '</section>' : '') +
@@ -547,6 +561,7 @@ function vStu() {
       '</button>' +
     '</div>' +
     (S.length ? '<div class="acts" style="margin-top:10px;gap:6px">' +
+      '<button class="btn sm ghost" data-act="open-batch-exam">📝 পরীক্ষা নিন</button>' +
       '<button class="btn sm ghost" data-act="exp-csv-stu">স্টুডেন্ট CSV</button>' +
       '<button class="btn sm ghost" data-act="print-stu">স্টুডেন্ট প্রিন্ট</button>' +
     '</div>' : '') +
@@ -610,6 +625,7 @@ function vAtt() {
     (act.length ? '<div class="acts" style="margin-top:12px">' +
       '<button class="btn sm okb" data-act="att-all-p">সবাই উপস্থিত</button>' +
       '<button class="btn sm ghost danger" data-act="att-clear">হাজিরা মুছুন</button>' +
+      '<button class="btn sm ghost" data-act="open-batch-exam">📝 পরীক্ষা নিন</button>' +
       '<button class="btn sm ghost" data-act="att-summary">' + (attSummaryOpen ? 'সারসংক্ষেপ লুকান' : 'মাসিক সারসংক্ষেপ') + '</button>' +
     '</div>' +
     '<div class="acts" style="margin-top:12px;gap:6px">' +
@@ -745,7 +761,8 @@ function report(m = repMonth) {
   const rel = S.filter(s => (s.active && isEnrolledInMonth(s, m)) || paidOf(s.id, m) > 0 || A.some(a => a.studentId === s.id && a.date.slice(0, 7) === m));
   const col = P.filter(p => p.month === m).reduce((x, p) => x + p.amount, 0);
   const spent = X.filter(x => x.month === m).reduce((a, x) => a + x.amount, 0);
-  let out = 'টিউশন রিপোর্ট, ' + bn(m) + '\n\n', due = 0;
+  const tName = getTutorName();
+  let out = 'টিউশন রিপোর্ট' + (tName ? ' — ' + tName : '') + ', ' + bn(m) + '\n\n', due = 0;
   if (!rel.length && spent === 0) return out + 'এই মাসের কোনো তথ্য নেই।';
   rel.forEach(s => {
     const pd = paidOf(s.id, m), d = Math.max(0, s.fee - pd); due += d;
@@ -835,15 +852,25 @@ function pinSection() {
           '<button class="btn sm danger" data-act="toggle-pin-off">' + (pinOffOpen ? 'বাতিল' : 'পিন বন্ধ করুন') + '</button>' +
         '</div>' +
         (pinOffOpen ? '<form id="pof" autocomplete="off" style="margin-top:12px;background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:12px">' +
-          '<label>বন্ধ করতে বর্তমান ৪-ডিজিট পিন দিন<input name="pin" type="password" inputmode="numeric" pattern="\\d{4}" maxlength="4" required placeholder="****"></label>' +
+          '<label>বন্ধ করতে বর্তমান ৪-ডিজিট পিন দিন<input name="pin" type="password" inputmode="numeric" maxlength="4" required placeholder="****"></label>' +
           '<button class="btn sm danger" type="submit">পিন বন্ধ করুন</button>' +
         '</form>' : '')
-      : '<p class="mu">অ্যাপে আপনার হিসাব ও নম্বর সুরক্ষিত রাখতে ৪-ডিজিট পিন লক চালু করতে পারেন।</p>' +
+      : '<p class="mu">অ্যাপে আপনার হিসাব ও নম্বর সুরক্ষিত রাখতে ৪-ডিজিট পিন লক চালু করতে পারেন। <small style="display:block;margin-top:4px;color:var(--warn)">সতর্কতা: পিন ভুলে গেলে ব্রাউজার ডেটা রিসেট করা ছাড়া খোলা যাবে না।</small></p>' +
         '<form id="pf" autocomplete="off">' +
-          '<label>নতুন ৪-ডিজিট পিন<input name="pin" type="password" inputmode="numeric" pattern="\\d{4}" maxlength="4" required placeholder="যেমন: ১২৩৪"></label>' +
+          '<label>নতুন ৪-ডিজিট পিন<input name="pin" type="password" inputmode="numeric" maxlength="4" required placeholder="যেমন: 1234 বা ১২৩৪"></label>' +
           '<button class="btn sm primary" type="submit">পিন চালু করুন</button>' +
         '</form>') +
     '</section>';
+}
+
+function profileSection() {
+  const tName = getTutorName();
+  return '<section class="blk"><h2>টিউটর / কোচিং প্রোফাইল</h2>' +
+    '<p class="mu">আপনার নাম বা কোচিংয়ের নাম দিলে মানি রসিদ ও রিপোর্টে সেটি দেখাবে।</p>' +
+    '<form id="tf" autocomplete="off">' +
+      '<label>আপনার নাম / কোচিংয়ের নাম<input name="tutorName" maxlength="60" placeholder="যেমন: ফারহান স্যার / মডেল একাডেমি" value="' + esc(tName) + '"></label>' +
+      '<button class="btn sm primary" type="submit">নাম সেভ করুন</button>' +
+    '</form></section>';
 }
 
 function vBak() {
@@ -854,10 +881,17 @@ function vBak() {
     '<section class="blk"><h2>ডেটা ফিরিয়ে আনুন</h2><p class="mu">আগে সেভ করা ব্যাকআপ ফাইলটি বেছে নিন।</p>' +
     '<label class="btn ghost" style="margin:0">ফাইল বেছে নিন<input type="file" id="imp" hidden></label></section>' +
     '<section class="blk"><h2>মাসিক রিপোর্ট (' + bn(repMonth) + ')</h2><p class="mu">পড়ার মতো সহজ লেখা, WhatsApp-এ পাঠানো যায়।</p>' +
-    '<label>রিপোর্টের মাস<input type="month" id="repm" value="' + esc(repMonth) + '"></label>' +
+    '<label>রিপোর্টের মাস' +
+      '<div class="month-nav" style="margin-top:5px">' +
+        '<button class="btn sm ghost" type="button" data-act="rep-prev-m" aria-label="আগের মাস">‹</button>' +
+        '<input type="month" id="repm" value="' + esc(repMonth) + '">' +
+        '<button class="btn sm ghost" type="button" data-act="rep-next-m" aria-label="পরের মাস">›</button>' +
+      '</div>' +
+    '</label>' +
     '<div class="acts" style="margin-top:12px"><button class="btn ghost" data-act="rep">' + (repOpen ? 'লুকান' : 'রিপোর্ট দেখুন') + '</button>' +
-    (repOpen ? '<button class="btn primary" data-act="rshare">শেয়ার করুন</button>' : '') + '</div>' +
+    (repOpen ? '<button class="btn primary" data-act="rshare">শেয়ার করুন</button><button class="btn ghost" data-act="rcopy">কপি</button>' : '') + '</div>' +
     (repOpen ? '<pre class="rep">' + esc(report(repMonth)) + '</pre>' : '') + '</section>' +
+    profileSection() +
     pinSection();
 }
 
@@ -966,6 +1000,7 @@ function vReceipt(id) {
   if (!p) return '';
   const s = S.find(x => x.id === p.studentId);
   const sName = s ? s.name : 'স্টুডেন্ট';
+  const tName = getTutorName() || 'টিউশন শিক্ষক';
   const phone = s ? (s.gphone || s.phone) : '';
   const text = 'মানি রসিদ\n------------------------\nশিক্ষার্থী: ' + sName +
     (s && s.cls ? '\nক্লাস: ' + s.cls : '') +
@@ -973,7 +1008,7 @@ function vReceipt(id) {
     '\nজমার তারিখ: ' + bn(p.paidAt) +
     '\nপেমেন্ট মেথড: ' + (p.method || 'ক্যাশ') +
     '\nগৃহীত টাকা: ' + taka(p.amount) +
-    '\nঅবস্থা: পরিশোধিত ✅\n------------------------\nধন্যবাদ, টিউশন শিক্ষক।';
+    '\nঅবস্থা: পরিশোধিত ✅\n------------------------\nধন্যবাদ, ' + tName + '।';
 
   const wa = phone ? waLink(phone, text) : null;
 
@@ -984,6 +1019,7 @@ function vReceipt(id) {
         '<button class="btn sm ghost no-print" data-act="close-receipt">✕ বন্ধ</button>' +
       '</div>' +
       '<div class="receipt-box" style="background:var(--bg);border:1px dashed var(--bd);border-radius:var(--radius);padding:14px;font-family:monospace;font-size:14px;line-height:1.7;margin-bottom:14px">' +
+        '<div style="font-weight:700;margin-bottom:6px;color:var(--ac)">' + esc(tName) + '</div>' +
         '<div><b>শিক্ষার্থী:</b> ' + esc(sName) + '</div>' +
         (s && s.cls ? '<div><b>ক্লাস:</b> ' + esc(s.cls) + '</div>' : '') +
         '<div><b>মাস:</b> ' + esc(bn(p.month)) + '</div>' +
@@ -996,6 +1032,40 @@ function vReceipt(id) {
         '<button class="btn sm primary" data-act="copy-receipt" data-text="' + esc(text) + '">কপি রসিদ</button>' +
         '<button class="btn sm ghost" onclick="window.print()">প্রিন্ট</button>' +
       '</div>' +
+    '</div></div>';
+}
+
+function vBatchExam() {
+  const actAll = S.filter(s => s.active);
+  const batches = [...new Set(actAll.map(s => s.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn'));
+  if (batchExamBatch !== 'all' && !batches.includes(batchExamBatch)) batchExamBatch = 'all';
+  const list = batchExamBatch === 'all' ? actAll : actAll.filter(s => (s.batch || '') === batchExamBatch);
+
+  return '<div class="modal-overlay no-print" data-act="close-batch-exam">' +
+    '<div class="modal">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--bd);padding-bottom:10px">' +
+        '<h2 style="margin:0;font-size:17px">📝 ব্যাচ পরীক্ষার নম্বর যোগ</h2>' +
+        '<button class="btn sm ghost" data-act="close-batch-exam">✕ বন্ধ</button>' +
+      '</div>' +
+      (batches.length ? '<div class="filter-tabs" style="margin-bottom:12px">' +
+        '<button type="button" class="filter-btn ' + (batchExamBatch === 'all' ? 'on' : '') + '" data-act="bex-batch" data-batch="all">সবাই (' + bn(actAll.length) + ')</button>' +
+        batches.map(b => '<button type="button" class="filter-btn ' + (batchExamBatch === b ? 'on' : '') + '" data-act="bex-batch" data-batch="' + esc(b) + '">' + esc(b) + '</button>').join('') +
+      '</div>' : '') +
+      (list.length ? '<form id="bef" autocomplete="off">' +
+        '<label>পরীক্ষার নাম / বিষয়<input name="title" required maxlength="60" placeholder="যেমন: সাপ্তাহিক পরীক্ষা ৫"></label>' +
+        '<div class="two">' +
+          '<label>মোট নম্বর<input name="total" type="number" min="1" step="any" inputmode="decimal" required placeholder="যেমন: ২০"></label>' +
+          '<label>তারিখ<input name="date" type="date" max="' + today() + '" required value="' + today() + '"></label>' +
+        '</div>' +
+        '<div style="max-height:240px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--radius);padding:4px 10px;margin:8px 0 14px">' +
+          list.map(s => '<div class="line" style="padding:7px 0">' +
+            '<span><b>' + esc(s.name) + '</b><small>' + esc([s.batch, s.cls].filter(Boolean).join(' • ')) + '</small></span>' +
+            '<input type="number" min="0" step="any" inputmode="decimal" name="m_' + esc(s.id) + '" placeholder="নম্বর" style="width:96px;margin:0;min-height:38px;padding:6px 8px">' +
+          '</div>').join('') +
+        '</div>' +
+        '<p class="mu" style="font-size:12.5px;margin:0 0 12px">যারা পরীক্ষা দেয়নি তাদের ঘর ফাঁকা রাখুন।</p>' +
+        '<button class="btn primary" type="submit">সব নম্বর সেভ করুন</button>' +
+      '</form>' : empty('কোনো সক্রিয় স্টুডেন্ট নেই।')) +
     '</div></div>';
 }
 
@@ -1055,6 +1125,7 @@ function render() {
 
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#view').innerHTML = { dash: vDash, stu: vStu, att: vAtt, pay: vPay, bak: vBak }[tab]() +
+    (batchExamOpen ? vBatchExam() : '') +
     (ledgerId ? vLedger(ledgerId) : '') +
     (receiptId ? vReceipt(receiptId) : '');
 }
@@ -1069,6 +1140,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (receiptId) { receiptId = null; render(); }
   else if (ledgerId) { ledgerId = null; examFormOpen = false; noteFormOpen = false; render(); }
+  else if (batchExamOpen) { batchExamOpen = false; render(); }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'stusearch') {
@@ -1083,7 +1155,7 @@ document.addEventListener('click', safe(async e => {
   if (nb) {
     tab = nb.dataset.tab;
     if (tab !== 'stu') { editId = null; stuFormOpen = false; }
-    ledgerId = null; receiptId = null; examFormOpen = false; noteFormOpen = false;
+    ledgerId = null; receiptId = null; batchExamOpen = false; examFormOpen = false; noteFormOpen = false;
     render();
     window.scrollTo(0, 0);
     return;
@@ -1211,6 +1283,31 @@ document.addEventListener('click', safe(async e => {
     await navigator.clipboard.writeText(t.dataset.text || '');
     toast('রসিদ কপি হয়েছে');
   }
+  else if (act === 'open-batch-exam') {
+    batchExamBatch = tab === 'att' ? attBatch : 'all';
+    batchExamOpen = true;
+    render();
+  }
+  else if (act === 'close-batch-exam') {
+    batchExamOpen = false;
+    render();
+  }
+  else if (act === 'bex-batch') {
+    batchExamBatch = t.dataset.batch || 'all';
+    render();
+  }
+  else if (act === 'rep-prev-m') {
+    repMonth = prevMonthStr(repMonth);
+    render();
+  }
+  else if (act === 'rep-next-m') {
+    repMonth = nextMonthStr(repMonth);
+    render();
+  }
+  else if (act === 'rcopy') {
+    await navigator.clipboard.writeText(report(repMonth));
+    toast('রিপোর্ট কপি হয়েছে');
+  }
   else if (act === 'pay-prev-m') {
     payMonth = prevMonthStr(payMonth);
     render();
@@ -1320,11 +1417,12 @@ document.addEventListener('click', safe(async e => {
     if (r && r.status === t.dataset.st) await del('attendance', key);
     else await put('attendance', { key, studentId: id, date: attDate, status: t.dataset.st });
     await load();
-  } else if (act === 'att-today-p') {
+  } else if (act === 'att-today-p' || act === 'att-today-a') {
     const d = today();
-    await put('attendance', { key: id + '|' + d, studentId: id, date: d, status: 'p' });
+    const st = act === 'att-today-p' ? 'p' : 'a';
+    await put('attendance', { key: id + '|' + d, studentId: id, date: d, status: st });
     await load();
-    toast('উপস্থিত করা হয়েছে');
+    toast(st === 'p' ? 'উপস্থিত করা হয়েছে' : 'অনুপস্থিত করা হয়েছে');
   } else if (act === 'att-all-p') {
     const actStudents = attFilteredStudents();
     if (!actStudents.length) return toast('কোনো সক্রিয় স্টুডেন্ট নেই');
@@ -1359,6 +1457,10 @@ document.addEventListener('click', safe(async e => {
 
     if (!Number.isInteger(amt) || amt <= 0) {
       return toast('সঠিক টাকার অঙ্ক দিন');
+    }
+
+    if (!pdate || pdate > today()) {
+      return toast('ভবিষ্যতের তারিখে জমা নেওয়া যাবে না');
     }
 
     const due = student.fee - paidOf(studentId, payMonth);
@@ -1405,9 +1507,46 @@ document.addEventListener('click', safe(async e => {
 }));
 
 document.addEventListener('submit', safe(async e => {
+  if (e.target.id === 'tf') {
+    e.preventDefault();
+    const name = String(new FormData(e.target).get('tutorName') || '').trim();
+    setTutorName(name);
+    render();
+    toast(name ? 'প্রোফাইল নাম সেভ হয়েছে' : 'প্রোফাইল নাম মুছে ফেলা হয়েছে');
+    return;
+  }
+  if (e.target.id === 'bef') {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const title = String(f.get('title') || '').trim();
+    const total = Number(enDigits(f.get('total')));
+    const date = String(f.get('date') || today());
+    if (!title) return toast('পরীক্ষার নাম লিখুন');
+    if (!Number.isFinite(total) || total <= 0) return toast('সঠিক মোট নম্বর দিন');
+    if (!date || date > today()) return toast('সঠিক তারিখ দিন');
+    const items = [];
+    for (const [k, v] of f.entries()) {
+      if (!k.startsWith('m_')) continue;
+      const raw = String(v || '').trim();
+      if (!raw) continue;
+      const marks = Number(enDigits(raw));
+      if (!Number.isFinite(marks) || marks < 0 || marks > total) {
+        return toast('প্রাপ্ত নম্বর ০ থেকে মোট নম্বরের মধ্যে দিন');
+      }
+      items.push({ id: uid(), studentId: k.slice(2), title, marks, total, date });
+    }
+    if (!items.length) return toast('অন্তত একজনের নম্বর লিখুন');
+    await multi((s, a, p, ex) => {
+      items.forEach(item => ex.put(item));
+    });
+    batchExamOpen = false;
+    await load();
+    toast(bn(items.length) + ' জনের নম্বর সেভ হয়েছে');
+    return;
+  }
   if (e.target.id === 'pf') {
     e.preventDefault();
-    const pin = String(new FormData(e.target).get('pin') || '').trim();
+    const pin = enDigits(String(new FormData(e.target).get('pin') || '').trim());
     if (!/^\d{4}$/.test(pin)) return toast('৪ সংখ্যার সঠিক পিন দিন');
     setStoredPin(hashPin(pin));
     pinOffOpen = false;
@@ -1417,7 +1556,7 @@ document.addEventListener('submit', safe(async e => {
   }
   if (e.target.id === 'pof') {
     e.preventDefault();
-    const pin = String(new FormData(e.target).get('pin') || '').trim();
+    const pin = enDigits(String(new FormData(e.target).get('pin') || '').trim());
     if (hashPin(pin) !== getStoredPin()) return toast('বর্তমান পিন মেলেনি');
     setStoredPin('');
     pinOffOpen = false;
