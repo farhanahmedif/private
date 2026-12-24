@@ -1,4 +1,4 @@
-const C = 'tuition-v16';
+const C = 'tuition-v17';
 const F = ['./', 'index.html', 'app.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {

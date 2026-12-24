@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="bn" translate="no">
 <head>
 <meta charset="utf-8">
@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1f4d3f">
 <meta name="google" content="notranslate">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon.png" type="image/png">
 <title>টিউশন ম্যানেজার</title>
 <style>
 :root {
@@ -147,46 +147,131 @@ header h1 {
   font-size: 14px;
 }
 body.is-locked nav { display: none !important; }
-body.is-locked { padding-bottom: 24px; }
-.pin-wrap {
-  max-width: 340px;
-  margin: 28px auto;
-  text-align: center;
+body.is-locked {
+  padding-bottom: 24px;
+  background: radial-gradient(ellipse at 50% 42%, var(--ac-subtle) 0%, var(--bg) 62%);
 }
+body.is-locked main {
+  display: grid;
+  place-items: center;
+  min-height: calc(100svh - 60px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  padding-top: 18px;
+  padding-bottom: 18px;
+  position: relative;
+  isolation: isolate;
+}
+.pin-wrap {
+  width: min(100%, 360px);
+  margin: 0 auto;
+  padding: 26px 22px 22px;
+  text-align: center;
+  border-color: color-mix(in srgb, var(--ac) 22%, var(--bd));
+  box-shadow: 0 18px 42px rgba(18, 38, 28, 0.12);
+  background: linear-gradient(155deg, var(--sf), color-mix(in srgb, var(--ac-subtle) 45%, var(--sf)));
+  position: relative;
+  overflow: hidden;
+}
+.pin-wrap.pin-intro { animation: pinEnter 0.38s cubic-bezier(0.2, 0.75, 0.3, 1) both; }
+.pin-wrap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 3px;
+  border-radius: 0 0 99px 99px;
+  background: linear-gradient(90deg, transparent, var(--ac), var(--hl), transparent);
+}
+.pin-lock-icon {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 14px;
+  border-radius: 19px;
+  color: var(--ac);
+  background: var(--ac-subtle);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 14%, transparent);
+  font-size: 27px;
+}
+.pin-wrap h2 { font-size: 19px; letter-spacing: -0.2px; }
+.pin-subtitle { margin: 0; font-size: 13.5px; color: var(--mu); }
 .pin-dots {
   display: flex;
   justify-content: center;
-  gap: 14px;
-  margin: 18px 0;
+  gap: 16px;
+  margin: 22px 0 16px;
 }
 .pin-dot {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
-  border: 2px solid var(--ac);
-  transition: background 0.15s ease;
+  border: 2px solid color-mix(in srgb, var(--ac) 48%, var(--bd));
+  background: transparent;
+  transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
 }
-.pin-dot.on { background: var(--ac); }
+.pin-dot.on { background: var(--ac); border-color: var(--ac); transform: scale(1.12); }
 .pin-pad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 18px;
 }
 .pin-key {
   font: inherit;
-  font-size: 20px;
-  font-weight: 700;
-  height: 54px;
-  border-radius: var(--radius);
-  border: 1px solid var(--bd);
-  background: var(--sf);
+  font-size: 21px;
+  font-weight: 650;
+  min-height: 60px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--bd) 82%, transparent);
+  background: color-mix(in srgb, var(--sf) 78%, transparent);
   color: var(--tx);
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 2px 5px rgba(18, 38, 28, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
-.pin-key:active { background: var(--ac-subtle); transform: scale(0.97); }
+.pin-key:hover { background: var(--ac-subtle); border-color: color-mix(in srgb, var(--ac) 35%, var(--bd)); box-shadow: 0 4px 10px rgba(18, 38, 28, 0.08); }
+.pin-key:active { background: var(--ac-subtle); transform: scale(0.96); }
+.pin-key:focus-visible { outline: 3px solid var(--hl); outline-offset: 2px; }
+.pin-key.utility { font-size: 14px; color: var(--mu); background: transparent; box-shadow: none; }
+.pin-key.utility:hover { color: var(--ac); }
+.pin-key:nth-child(1) { animation-delay: 35ms; }
+.pin-key:nth-child(2) { animation-delay: 55ms; }
+.pin-key:nth-child(3) { animation-delay: 75ms; }
+.pin-key:nth-child(4) { animation-delay: 95ms; }
+.pin-key:nth-child(5) { animation-delay: 115ms; }
+.pin-key:nth-child(6) { animation-delay: 135ms; }
+.pin-key:nth-child(7) { animation-delay: 155ms; }
+.pin-key:nth-child(8) { animation-delay: 175ms; }
+.pin-key:nth-child(9) { animation-delay: 195ms; }
+.pin-key:nth-child(10) { animation-delay: 215ms; }
+.pin-key:nth-child(11) { animation-delay: 235ms; }
+.pin-key:nth-child(12) { animation-delay: 255ms; }
+.pin-intro .pin-key { animation: pinKeyIn 0.3s ease both; }
+.pin-error { animation: pinShake 0.32s ease-in-out; }
+@keyframes pinEnter {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes pinKeyIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pinShake {
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-wrap.pin-intro, .pin-intro .pin-key, .pin-error { animation: none; }
+  .pin-dot, .pin-key { transition: none; }
+}
+@media (max-width: 360px) {
+  .pin-wrap { padding: 20px 16px 16px; }
+  .pin-pad { gap: 9px; }
+  .pin-key { min-height: 54px; border-radius: 14px; }
+}
 main {
   max-width: 720px;
   margin: 0 auto;
@@ -552,10 +637,12 @@ nav {
 }
 nav button {
   flex: 1;
+  min-width: 0;
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
-  padding: 8px 2px 10px;
+  line-height: 1.25;
+  padding: 8px 3px 10px;
   min-height: 56px;
   border: 0;
   background: none;
@@ -570,6 +657,14 @@ nav button {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+button:focus-visible, a.btn:focus-visible {
+  outline: 3px solid var(--hl);
+  outline-offset: 2px;
+}
+button:disabled, .btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 nav button svg {
   width: 21px;
   height: 21px;
@@ -581,6 +676,12 @@ nav button svg {
 nav button.on {
   color: var(--ac);
   font-weight: 700;
+}
+nav button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 nav button.on svg {
   transform: translateY(-1px);
@@ -862,15 +963,327 @@ nav button:active { transform: scale(0.95); }
 .chart-bar.inc { background: var(--ok); }
 .chart-bar.exp { background: var(--no); }
 .month-nav { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
-.month-nav input[type=month] { margin-top: 0; }
+.month-nav input[type=month],
+.month-nav input[type=date] { margin-top: 0; }
 .month-nav button { height: 42px; }
+
+/* ===== Dashboard Charts ===== */
+.chart-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 12px;
+}
+@media (max-width: 540px) {
+  .chart-row { grid-template-columns: 1fr; }
+}
+.chart-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: var(--card-shadow);
+}
+.chart-card h3 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  color: var(--tx);
+  text-align: center;
+}
+.chart-wrap {
+  position: relative;
+  height: 180px;
+  width: 100%;
+}
+.chart-wrap canvas {
+  width: 100% !important;
+  height: 180px !important;
+  display: block;
+}
+.chart-legend {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.chart-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mu);
+}
+.chart-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* ===== Payment Section Beautiful UI ===== */
+.pay-summary .month-row { margin-bottom: 12px; }
+.pay-summary .stats-grid { gap: 10px; }
+.stat-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius);
+  padding: 14px 12px;
+  text-align: center;
+  box-shadow: var(--card-shadow);
+}
+.stat-card .stat-label {
+  font-size: 11.5px;
+  color: var(--mu);
+  font-weight: 600;
+  margin-bottom: 6px;
+  display: block;
+}
+.stat-card .stat-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--tx);
+  display: block;
+}
+.stat-card.due .stat-value { color: var(--no); }
+.stat-card.coll .stat-value { color: var(--ok); }
+.stat-card.warn .stat-value { color: var(--no); }
+.stat-card.ok .stat-value { color: var(--ok); }
+.stat-card.exp .stat-value { color: var(--warn); }
+.stat-card.net.ok .stat-value { color: var(--ok); }
+.stat-card.net.no .stat-value { color: var(--no); }
+
+.pay-history, .pay-expenses {
+  margin-top: 12px;
+}
+.pay-students {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pay-overview {
+  margin: 4px 0 16px;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  background: var(--sf);
+}
+.pay-overview-toggle {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.pay-overview-toggle:hover { background: var(--ac-subtle); }
+.pay-overview-arrow { color: var(--ac); font-size: 20px; line-height: 1; }
+.pay-overview .pay-banner {
+  padding: 0 12px 12px;
+  margin: 0 !important;
+  border-top: 1px solid var(--bd);
+  padding-top: 12px;
+}
+
+.pay-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-bottom: 10px;
+  box-shadow: var(--card-shadow);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.pay-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ac);
+}
+.pay-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--bd);
+}
+.pay-card-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.pay-meta {
+  font-size: 12.5px;
+  color: var(--mu);
+  margin-top: 4px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pay-meta .dot { opacity: 0.5; }
+.pay-fee {
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ac);
+}
+.pay-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.pay-status .btn.sm { font-size: 12px; padding: 6px 10px; }
+.pay-card-body {
+  padding: 12px 14px 14px;
+  background: transparent;
+}
+.pay-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pay-input-row input[type="number"],
+.pay-input-row input[type="date"],
+.pay-input-row select {
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.pay-input-row input[type="number"] { flex: 1; min-width: 110px; }
+.pay-input-row select { flex: 1; min-width: 120px; }
+.pay-input-row input[type="date"] { flex: 1; min-width: 140px; }
+.pay-input-row .btn { flex: 1; min-width: 100px; justify-content: center; }
+
+/* Payment history */
+.pay-hist-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bd);
+  gap: 10px;
+}
+.pay-hist-item:last-child { border-bottom: 0; }
+.pay-hist-left { flex: 1; min-width: 0; }
+.pay-hist-left b { cursor: pointer; display: block; margin-bottom: 2px; }
+.pay-hist-left small { color: var(--mu); font-size: 12.5px; }
+.pay-hist-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.pay-hist-right b { font-size: 15px; color: var(--tx); }
+.pay-hist-acts { display: flex; gap: 6px; }
+
+/* Expenses */
+.expense-list { display: flex; flex-direction: column; gap: 8px; }
+.expense-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bd);
+  gap: 10px;
+}
+.expense-item:last-child { border-bottom: 0; }
+.expense-left { flex: 1; min-width: 0; }
+.expense-left b { display: block; margin-bottom: 2px; color: var(--tx); }
+.expense-left small { color: var(--mu); font-size: 12.5px; }
+.expense-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+/* Responsive */
+@media (max-width: 540px) {
+  .pay-input-row { flex-direction: column; }
+  .pay-input-row input[type="number"],
+  .pay-input-row input[type="date"],
+  .pay-input-row select,
+  .pay-input-row .btn { min-width: 100%; width: 100%; }
+  .pay-hist-item { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .pay-hist-right { width: 100%; justify-content: space-between; }
+  .expense-item { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .expense-right { width: 100%; justify-content: space-between; }
+}
+
+/* ===== Payment Banner & Progress ===== */
+.pay-banner { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.pay-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  padding: 16px 12px;
+  text-align: center;
+  box-shadow: var(--card-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.pay-card:hover { transform: translateY(-3px); box-shadow: var(--modal-shadow); }
+.pay-stat-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  padding: 16px 12px;
+  text-align: center;
+  box-shadow: var(--card-shadow);
+}
+.pay-stat-card.due .pay-card-value { color: var(--no); }
+.pay-stat-card.coll .pay-card-value { color: var(--ok); }
+.pay-stat-card.warn .pay-card-value { color: var(--no); }
+.pay-stat-card.ok .pay-card-value { color: var(--ok); }
+.pay-stat-card.exp .pay-card-value { color: var(--warn); }
+.pay-stat-card.net.ok .pay-card-value { color: var(--ok); }
+.pay-stat-card.net.no .pay-card-value { color: var(--no); }
+.pay-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mu);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+  display: block;
+}
+.pay-card-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--tx);
+  display: block;
+}
+.pay-card.due .pay-card-value { color: var(--no); }
+.pay-card.coll .pay-card-value { color: var(--ok); }
+.pay-card.warn .pay-card-value { color: var(--no); }
+.pay-card.ok .pay-card-value { color: var(--ok); }
+.pay-card.exp .pay-card-value { color: var(--warn); }
+.pay-card.net.ok .pay-card-value { color: var(--ok); }
+.pay-card.net.no .pay-card-value { color: var(--no); }
+
+.pay-progress { margin-bottom: 16px; }
+.progress-track {
+  height: 8px;
+  background: var(--bd);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ok), var(--hl));
+  transition: width 0.6s ease;
+}
+
+@media (max-width: 540px) {
+  .pay-card-value { font-size: 18px; }
+  .pay-stat-card .pay-card-value { font-size: 18px; }
+}
 </style>
 </head>
 <body>
 <header>
   <div class="hdr-wrap">
     <div class="hdr-brand">
-      <img src="icon.svg" alt="logo" class="hdr-logo">
+      <img src="icon.png" alt="logo" class="hdr-logo">
       <h1>টিউশন ম্যানেজার</h1>
     </div>
     <div class="hdr-right">
@@ -907,3 +1320,4 @@ nav button:active { transform: scale(0.95); }
 <script src="app.js"></script>
 </body>
 </html>
+
